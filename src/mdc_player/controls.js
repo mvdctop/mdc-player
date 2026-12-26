@@ -294,7 +294,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 if (Number.isFinite(start) && start >= 0 && start <= target) inputStart = start;
             }
         } catch {
-            // 定位失败时仍可用 FFmpeg 的输入定位继续播放。
+            // If the seek probe fails, playback can still use FFmpeg's input seek.
         }
         if (locating === request && !stopped && root.isConnected) {
             locating = null;
@@ -395,7 +395,8 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     const applyPendingSeek = () => {
         if (pendingSeek === null || !video.readyState) return;
         const target = pendingSeek;
-        // 流式 MP4 即使已经缓冲，也可能没有可定位区间。强行设置时间会被浏览器钳回开头。
+        // Buffered fragmented MP4 can still lack seekable ranges.
+        // Forcing a seek in this case can send playback back to the start.
         const canSeek = !copying || (containsTime(video.buffered, target) && containsTime(video.seekable, target));
         if (!canSeek && video.currentTime < target) return;
         pendingSeek = null;
@@ -408,7 +409,8 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         else resumeAfterSeek();
     };
     const startPreroll = () => {
-        // 暂停时浏览器可能停止缓冲分段 MP4。在遮罩下静音快进到目标位置。
+        // Browsers may stop buffering fragmented MP4 while paused.
+        // Fast-forward silently behind the overlay until playback reaches the target.
         const state = preroll = {muted: video.muted, playbackRate: video.playbackRate};
         video.muted = true;
         video.playbackRate = 4;
@@ -497,7 +499,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         const validFontSize = () => fontSize.validity.valid && Number.isInteger(fontSize.valueAsNumber);
         const updateFontSize = () => {
             const percent = validFontSize() ? fontSize.valueAsNumber : savedScale;
-            // 以 1920×1080 窗口的 60px 为基准，小窗口保留可读字号。
+            // Use 60px at 1920 × 1080 and keep text readable in smaller windows.
             const scale = Math.min(viewport.clientWidth / 1920, viewport.clientHeight / 1080);
             const baseSize = Math.max(27, 60 * scale);
             const rule = `${selector}{font-size:${baseSize * percent / 100}px}`;
@@ -587,7 +589,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             if (!bitmapFrames || switchingSource || pendingSeek !== null || video.readyState < 2 || video.error || video.ended ||
                 video.seeking || queuedJump !== null || locating) return resetBitmap();
             const now = bitmapTime(base + video.currentTime);
-            // 拖到尚未解析到的区间时，不继续显示尾帧。
+            // Hide the last frame when seeking beyond the decoded range.
             if (!bitmapComplete && now > bitmapFrames.at(-1)?.[0] + 2) return resetBitmap();
             let next = nextBitmapIndex(now);
             const frame = bitmapFrames[next - 1];
@@ -596,7 +598,8 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 visibleLayers = !frame ? [] : frame === preparedFrame ? preparedLayers : bitmapLayers(frame);
                 bitmap.replaceChildren(...visibleLayers);
             }
-            // 提前请求并解码下一条字幕，跨过清屏帧。到显示时间直接挂载已准备好的节点。
+            // Skip clear-screen frames and fetch and decode the next subtitle in advance.
+            // Mount the prepared nodes when the subtitle is due.
             while (next < bitmapFrames.length && !bitmapFrames[next][3].length) next++;
             prepareBitmap(bitmapFrames[next]);
         };
@@ -640,7 +643,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             bitmap.style.height = video.style.height;
             const frameBottom = (height - frameHeight) / 2;
             const plain = video.classList.contains('mdc-plain-subtitles');
-            // 无样式字幕固定在画面底部上方 9%，避免控制栏显隐时跳动。
+            // Anchor unstyled subtitles 9% above the bottom so toggling the controls does not move them.
             const line = plain ? 91 : Math.max(40, Math.min(85,
                 100 * (1 - (bar.offsetHeight + 16 - frameBottom) / frameHeight)));
             textOverlay.style.width = video.style.width;
@@ -665,7 +668,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             const textTrack = track?.track;
             for (const [cue, start, end] of cues) {
                 if (end + shift <= 0) {
-                    // 已在当前分段之前结束的字幕不应堆到分段的第零秒。
+                    // Skip cues that ended before this segment so they do not pile up at time zero.
                     if (cue.track === textTrack) textTrack.removeCue(cue);
                     continue;
                 }
@@ -733,7 +736,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         };
         const attachTrack = ({text, embedded}, retry) => {
             clearSubtitle();
-            // WebVTT 自带 STYLE 块时保留原样，不施加用户的纯文字字幕缩放。
+            // Preserve WebVTT STYLE blocks and skip the user's plain-text font scaling.
             const styled = /(?:^|\n[ \t]*\n)STYLE[ \t]*\n/.test(text);
             video.classList.toggle('mdc-plain-subtitles', !styled);
             fontSize.parentElement.hidden = styled;
@@ -750,7 +753,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 cues = Array.from(track.track.cues || [], c => [c, c.startTime, c.endTime]);
                 if (!cues.length) return failed();
                 autoSelecting = false;
-                // 自动布局的纯文字字幕用独立图层排版，方便按窗口尺寸调整字号和底部留白。
+                // Lay out plain-text cues on a separate layer so font size and bottom spacing follow the window size.
                 if (!styled && !/<(?:\d+:)?\d{2}:\d{2}\.\d{3}>/.test(text) &&
                     cues.every(([cue]) => cue.vertical === '' && cue.align === 'center' &&
                         (embedded || (cue.line === 'auto' && cue.position === 'auto' &&
@@ -764,7 +767,8 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 }
                 automatic = cues.map(([cue]) => cue).filter(cue => {
                     if (!embedded) return cue.line === 'auto' && !cue.region;
-                    // 内嵌轨统一用外挂 SRT 的底部居中布局，不继承封装轨的坐标或区域。
+                    // Use the same bottom-centered layout as external SRT for embedded tracks.
+                    // Ignore cue positions and regions from the embedded track.
                     cue.region = null;
                     cue.vertical = '';
                     cue.position = 'auto';
@@ -817,7 +821,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                     }
                     if (batch.status === 'failed') {
                         if (!bitmapFrames) return failed();
-                        // 后续显示集解码失败时，仍可播放已经完整解码的字幕。
+                        // Keep displaying fully decoded subtitles if a later display set fails to decode.
                         setStatus(labels.subtitleFailed);
                         tickBitmap();
                         return;
@@ -839,7 +843,8 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             if (mediaReady) void attachSubtitle(detail);
             else pendingSubtitle = detail;
         });
-        // 提取和探测并行；初次换源后再挂载，手动切轨和关闭也会清空待挂载的字幕。
+        // Extract subtitles while probing the video, then mount them after the initial source change.
+        // Manually switching tracks or closing the player clears pending subtitles.
         if (!mediaReady) root.addEventListener('mdcmediainfo', () => {
             mediaReady = true;
             if (pendingSubtitle) void attachSubtitle(pendingSubtitle);
@@ -900,7 +905,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         show();
     };
     if (labels.nativeWindow) useNativeControls();
-    // Quasar 在松开 Esc 时关闭对话框，退出全屏时消费整次按键。
+    // Quasar closes the dialog on Esc keyup, so consume both key events when exiting fullscreen.
     let exitingFullscreen = false;
     const handleEscape = event => {
         if (event.code !== 'Escape' || (!nativeFullscreen && !exitingFullscreen)) return;
@@ -1000,7 +1005,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         root.addEventListener(event, show, captured);
     }
     listen(root, 'focusout', () => queueMicrotask(() => {
-        // 原生控制栏隐藏时会让按钮失焦，不能因此重新显示控制栏。
+        // Keep the native controls hidden when hiding them causes a button to lose focus.
         if (root.classList.contains('mdc-controls-visible')) show();
     }));
     listen(video, 'click', toggle);

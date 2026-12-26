@@ -162,7 +162,7 @@ class CopyResponse(StreamingResponse):
             asyncio.create_task(self._finish([]))
 
     async def chunks(self):
-        # 每条流只启动一个读线程，最多预读两块，慢客户端仍可反压 FFmpeg。
+        # Use one reader thread per stream and buffer at most two chunks so slow clients can apply backpressure to FFmpeg.
         loop = asyncio.get_running_loop()
         queue = asyncio.Queue()
         slots = Semaphore(2)

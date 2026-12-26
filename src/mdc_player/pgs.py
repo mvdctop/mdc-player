@@ -1,4 +1,4 @@
-"""将 MKV 复制出的 PGS 显示集转换为带坐标的透明 PNG，不接触视频帧。"""
+"""Convert PGS display sets extracted from MKV to positioned, transparent PNGs without decoding video."""
 
 from dataclasses import dataclass
 from io import BytesIO
@@ -7,7 +7,7 @@ from threading import Event
 
 from PIL import Image
 
-# SUP 按段读取，累计输入量与缓存中的 PNG 大小各自限额。
+# Read the SUP stream one segment at a time and cap total input and cached PNG bytes separately.
 MAX_SUP_BYTES = 128 * 1024 * 1024
 MAX_PNG_BYTES = 64 * 1024 * 1024
 MAX_FRAMES = 20_000
@@ -22,7 +22,7 @@ CLOCK_WRAP = 1 << 32
 
 @dataclass
 class PGSTrack:
-    # 每次显示集完整替换上一帧；空 layers 是清屏事件。
+    # Each display set replaces the previous frame. An empty layer list clears the screen.
     frames: list[tuple[float, int, int, list[tuple[int, int, int, int, int]]]]
     images: list[bytes]
 
@@ -132,8 +132,8 @@ def decode_sup_stream(stream, *, cancel: Event | None = None, on_frame=None) -> 
                     offset += 8
                 refs.append((obj_id, window_id, x, y, crop))
             _require(offset == length)
-            # SUP 使用 32 位 90 kHz 时钟。以相邻显示集展开回绕。
-            # 首帧若在回绕前一小段内，视为重基准后略早于视频起点。
+            # Unwrap the 32-bit SUP clock at 90 kHz against the previous display set.
+            # A first timestamp just before rollover represents a cue just before the video start after rebasing.
             anchor = last_pts if last_pts is not None else CLOCK_WRAP // 2 - 90_000 * 60
             pts = anchor + (pts - anchor + CLOCK_WRAP // 2) % CLOCK_WRAP - CLOCK_WRAP // 2
             last_pts = pts
@@ -141,7 +141,7 @@ def decode_sup_stream(stream, *, cancel: Event | None = None, on_frame=None) -> 
         elif kind == 0x17:  # WDS
             _require(length >= 1 and length == 1 + segment[0] * 9)
             windows = {segment[i]: RECT.unpack_from(segment, i + 1) for i in range(1, length, 9)}
-        elif kind == 0x14:  # PDS，可能只更新部分颜色
+        elif kind == 0x14:  # PDS may update only part of the palette.
             _require(length >= 2 and (length - 2) % 5 == 0)
             palette = palettes.setdefault(segment[0], {})
             for i in range(2, length, 5):
@@ -194,7 +194,7 @@ def decode_sup_stream(stream, *, cancel: Event | None = None, on_frame=None) -> 
                 if box is None:
                     continue
                 output = BytesIO()
-                # PGS 本身使用索引色。保留调色板和逐色透明度，避免缓存膨胀成 RGBA。
+                # Keep the PGS palette and per-color alpha to avoid storing full RGBA images in the cache.
                 image.crop(box).save(output, 'PNG', compress_level=6)
                 png = output.getvalue()
                 if png not in image_ids:

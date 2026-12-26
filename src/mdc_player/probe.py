@@ -21,14 +21,15 @@ def _input(path):
     return ['-protocol_whitelist', 'file', '-f', DEMUXERS[path.suffix.lower()], '-i', str(path)]
 
 
-# 仅锁住缓存操作，避免慢盘阻塞其他影片。
+# Lock only cache operations so slow disks do not block probes for other videos.
 _probe_cache = OrderedDict()
 _cache_lock = Lock()
 _tool_paths = {}
 
 
 def playback_tool(name):
-    # Windows 上遍历 PATH 可能触发多次网络访问。只复用仍可执行的绝对路径。
+    # On Windows, searching PATH can trigger multiple network requests.
+    # Reuse only absolute paths that still point to executable files.
     env = os.getenv('PATH'), os.getenv('PATHEXT'), os.getcwd()
     with _cache_lock:
         previous, executable = _tool_paths.get(name, (None, None))
@@ -75,7 +76,7 @@ def _playback_metadata(probe, key, cancel=None):
 
 
 def probe_playback_subtitle_streams(path: Path) -> list[dict] | None:
-    """读取 FFmpeg 实际能映射的字幕流；探测失败时允许调用者回退。"""
+    """Read the subtitle streams FFmpeg can map and let callers fall back if probing fails."""
     executable = playback_tool('ffprobe')
     if not executable or path.suffix.lower() not in DEMUXERS:
         return None
@@ -156,7 +157,8 @@ def _probe_json(probe, path, entries, *options, timeout=8, cancel=None):
 
 
 def _needs_dts2pts(probe, key, video, codec, cancel, ffmpeg):
-    # 正常 B 帧的包 PTS 也会回退。只看显示顺序，跳过与判断无关的像素处理。
+    # Packet PTS can go backward for valid B-frames. Check timestamps in display order
+    # and skip pixel processing that does not affect the check.
     def check_frames():
         frames = _probe_json(probe, key[0], 'frame=pts,pict_type', '-select_streams', str(video),
                              '-threads', '4', '-skip_loop_filter', 'all', '-skip_idct', 'all',
@@ -210,7 +212,8 @@ def probe_playback(path: Path, cancel: Event | None = None, *, ffprobe='ffprobe'
 
 
 def _video_input(path, info, start):
-    # 定位和推流必须使用相同的输入跳转方式，保留前一个关键帧到目标之间的音视频。
+    # Use the same input seek for probing and streaming to retain audio and video
+    # between the preceding keyframe and the target.
     seek = ['-ss', f'{start:.6f}', '-noaccurate_seek'] if start else []
     return [*seek, *_input(path), '-map', f"0:{info['video']}"]
 
@@ -223,7 +226,7 @@ def validate_copy(info, audio, start):
 
 
 def copy_command(path, info, audio, start, *, ffmpeg='ffmpeg'):
-    """只映射服务端探测到的轨道。播放用分段 MP4。"""
+    """Map only server-probed tracks and output fragmented MP4 for playback."""
     validate_copy(info, audio, start)
     executable = playback_tool(ffmpeg)
     if not executable:
@@ -231,7 +234,7 @@ def copy_command(path, info, audio, start, *, ffmpeg='ffmpeg'):
     args = [executable, '-nostdin', '-v', 'error', '-hwaccel', 'none']
     transport = DEMUXERS[path.suffix.lower()] == 'mpegts'
     if transport and info.get('repair_pts'):
-        # TS 中错误的 DTS 会导致重排后的相邻帧时间戳重合。
+        # Incorrect DTS in TS can give adjacent frames identical timestamps after reordering.
         args.extend(['-fflags', '+igndts'])
     args.extend(_video_input(path, info, start))
     if audio >= 0:
@@ -239,7 +242,7 @@ def copy_command(path, info, audio, start, *, ffmpeg='ffmpeg'):
     args.extend(['-map_metadata', '-1', '-map_chapters', '-1', '-c', 'copy'])
     if info.get('repair_pts'):
         args.extend(['-bsf:v', 'dts2pts'])
-    # TS 的 AAC 使用 ADTS 帧头，MP4 需要独立的音频配置，直接转换包头即可。
+    # AAC in TS uses ADTS headers. Convert them to the separate audio configuration MP4 requires.
     track = next((a for a in info['audio'] if a['index'] == audio), None)
     if track and track['transcode']:
         args.extend(['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k'])
@@ -251,20 +254,20 @@ def copy_command(path, info, audio, start, *, ffmpeg='ffmpeg'):
     if transport:
         args.extend(['-avoid_negative_ts', 'make_zero'])
     if info.get('mkv'):
-        # 长 GOP 不必等到下一个关键帧才输出分片，关键帧仍可作为分片起点。
+        # Flush fragments within long GOPs while still starting a new fragment at each keyframe.
         args.extend(['-frag_duration', '500000'])
     args.extend(['-movflags', flags, '-f', 'mp4'])
     return [*args, 'pipe:1']
 
 
 def playback_keyframe(path: Path, info: dict, target: float, cancel: Event | None = None, *, ffmpeg='ffmpeg') -> float:
-    """用与封装相同的输入定位方式读取第一个视频包，校准原片时间轴。"""
+    """Read the first video packet using the remuxer seek options to align with the source timeline."""
     executable = playback_tool(ffmpeg)
     if not executable or not target:
         return target
     try:
-        # FFprobe 的 read_intervals 在 GOP 边界可能比 FFmpeg -ss 多跳一组帧。
-        # framecrc 只复制一个包，第三列为原始 PTS，时间单位由 #tb 指定。
+        # FFprobe's read_intervals can skip an extra GOP at boundaries compared with FFmpeg -ss.
+        # Copy one packet with framecrc. The third column holds the original PTS in the #tb time base.
         command = [executable, '-nostdin', '-v', 'error', '-hwaccel', 'none', '-copyts',
                    *_video_input(path, info, target), '-c:v', 'copy', '-frames:v', '1', '-f', 'framecrc', 'pipe:1']
         output = _run_probe(command, timeout=3, cancel=cancel)

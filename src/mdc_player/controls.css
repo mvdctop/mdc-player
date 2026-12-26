@@ -84,7 +84,7 @@
     position: absolute;
     max-width: none;
 }
-/* 画面始终以整个窗口为基准，工具栏显隐不改变视频尺寸。 */
+/* Size the video to the full window so toggling the controls never resizes it. */
 .mdc-video-player.mdc-native-player {
     width: 100vw;
     max-width: none;

@@ -29,11 +29,11 @@ class PlaybackSubtitle:
 
 
 class FFmpegUnavailable(OSError):
-    """系统未安装可执行的 FFmpeg。"""
+    """No usable FFmpeg executable is available."""
 
 
 def playback_subtitle_order(tracks: tuple[PlaybackSubtitle, ...]) -> list[int]:
-    """自动依次尝试外挂、容器默认轨、其余内嵌轨，不改变菜单顺序。"""
+    """Try external, default embedded, then other embedded tracks while preserving menu order."""
     return sorted(range(len(tracks)), key=lambda i: (tracks[i].embedded, not tracks[i].default))
 
 
@@ -44,7 +44,7 @@ def _extract_subtitle(track: PlaybackSubtitle, cancel: Event | None, *, codec: s
     executable = playback_tool(ffmpeg)
     if not executable:
         raise FFmpegUnavailable()
-    # 限制为本地文件和指定容器，只解码所选文字轨。
+    # Restrict input to local files in the specified format and process only the selected subtitle track.
     stream = f'0:{track.stream}' if track.absolute_stream else f'0:s:{track.stream}'
     command = [executable, '-nostdin', '-v', 'error', '-hwaccel', 'none',
                '-discard:v', 'all', '-discard:a', 'all',
@@ -57,7 +57,7 @@ def _extract_subtitle(track: PlaybackSubtitle, cancel: Event | None, *, codec: s
     except (FileNotFoundError, PermissionError) as exc:
         raise FFmpegUnavailable() from exc
     with process:
-        # 切换轨道或关闭播放器时立即打断管道读取，不让新轨道等到超时。
+        # Interrupt pipe reads when switching tracks or closing the player so a new track can load promptly.
         finished = Event()
 
         def stop_process():
@@ -68,7 +68,7 @@ def _extract_subtitle(track: PlaybackSubtitle, cancel: Event | None, *, codec: s
                     pass
 
         def stop_on_cancel():
-            # 完成通知与调用方的取消信号独立，正常完成不会污染调用方状态。
+            # Signal normal completion separately to leave the caller's cancellation flag untouched.
             deadline = monotonic() + timeout
             while not finished.wait(0.1):
                 if (cancel is not None and cancel.is_set()) or monotonic() >= deadline:
@@ -93,7 +93,7 @@ def load_playback_pgs(track: PlaybackSubtitle, *, cancel: Event | None = None, o
 
     if track.format != 'pgs' or not track.absolute_stream or not track.embedded or track.path.suffix.lower() != '.mkv':
         raise ValueError('Unsupported PGS track')
-    # 以容器起点为零点，不以首条字幕对齐，也不让 SUP 封装器另行移位。
+    # Use the container start as time zero and disable any additional shift by the SUP muxer.
     return _extract_subtitle(
         track, cancel, codec='copy', muxer='sup', timeout=300,
         output_options=('-copyts', '-start_at_zero', '-avoid_negative_ts', 'disabled', '-flush_packets', '1'),
@@ -126,7 +126,7 @@ def _srt_to_vtt(text: str) -> str:
 
 
 def load_playback_subtitle(track: PlaybackSubtitle, *, cancel: Event | None = None, ffmpeg="ffmpeg") -> str:
-    """读取服务端选定的字幕并转换为 WebVTT，保留视频原文件。"""
+    """Load the server-selected subtitle as WebVTT while keeping the original video intact."""
     if cancel is not None and cancel.is_set():
         raise ValueError('Subtitle conversion cancelled')
     if track.format != 'text':
