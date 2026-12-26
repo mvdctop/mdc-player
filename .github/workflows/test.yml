@@ -1,0 +1,20 @@
+name: Wheel tests
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - shell: bash
+        run: python -m pip install dist/*.whl
+      - run: python -m unittest discover -s tests
+      - run: python -c "from mdc_player import MDCPlayer; print(MDCPlayer.__module__)"
+        working-directory: ${{ runner.temp }}
