@@ -2,6 +2,7 @@
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md)
 
+[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
 [![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -9,11 +10,13 @@
 
 MDC Player は NiceGUI 向けの独立した Web ベースの動画プレーヤーです。ブラウザーでの直接再生、FFmpeg による再多重化、音声・字幕トラックの切り替え、チャプター移動、独自の操作バーに対応しています。
 
+MDC Player は [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture) のオープンソースコンポーネントです。
+
 ![](screenshot1.jpg)
 
 ## クイックスタート
 
-Python 3.12 を使用します。ブラウザーで再生できる `demo.mp4` をリポジトリのルートに置き、そこで次のコマンドを実行してください。直接再生には FFmpeg は不要です。
+Python 3.12+ を使用します。ブラウザーで再生できる `demo.mp4` をリポジトリのルートに置き、そこで次のコマンドを実行してください。直接再生には FFmpeg は不要です。
 
 ```sh
 python -m pip install .
@@ -22,7 +25,7 @@ python examples/basic.py
 
 [デモページ](http://127.0.0.1:18081)を開きます。
 
-NiceGUI の非同期コールバックで、信頼できるローカルファイル、Windows UNC パス、HTTP(S) または RTSP の URL を `play()` に渡します。URL は文字列で指定します。相対パスの基準は作業ディレクトリです。共有フォルダーにはサーバーの実行アカウントの読み取り権限が必要です。`ui.run()` に `storage_secret` を設定してください。同じページのプレーヤーを再利用して返します。ユーザー入力には `MDCPlayer(roots=[...])` でファイルの範囲を制限し、接続先は別途検証してください。
+NiceGUI の非同期コールバックで、信頼できるローカルファイル、Windows UNC パス、HTTP(S) または RTSP の URL を `play()` に渡します。URL は文字列で指定します。相対パスの基準は作業ディレクトリです。共有フォルダーにはサーバーの実行アカウントの読み取り権限が必要です。`ui.run()` に `storage_secret` を設定してください。同じページのプレーヤーを再利用して返します。ユーザー入力には `MDCPlayer(allow_local=check)` でファイルの範囲を制限し、接続先は別途検証してください。
 
 ```python
 from mdc_player import play
@@ -70,13 +73,12 @@ HEVC の再生可否はブラウザー、OS、デバイスによって異なり�
 
 `MDCPlayer.open()` は `http://` と `https://` のメディア URL にも対応します。ブラウザーが再生できる MP4、M4V、WebM は直接再生し、それ以外の HTTP メディアは FFmpeg 経由で読み込みます。`rtsp://` は常に FFmpeg で再多重化し、RTSP アドレスをブラウザーへ公開しません。
 
-`.strm` は設定したメディアルートのいずれかに置く UTF-8 テキストファイルです。最初の空行でなくコメントでもない行に、対応する URL または許可されたルート内のローカルパスを書きます。
+UTF-8 の参照ファイルを `await player.open("camera.strm")` で開きます。空行とコメントを除く最初の行に URL またはファイルパスを指定します。相対パスの基準は各参照ファイルのディレクトリです。各ファイルは 64 KiB、最大 8 階層で循環参照は禁止です。
 
 ```text
 https://media.example/video.mp4
 ```
 
-ローカルファイルと同じように `await player.open("camera.strm")` で開けます。`.strm` 自体は許可されたメディアルート内に必要で、リモート先は再生前に検証されます。RTSP と直接再生できないリモートメディアには `ffmpeg` と `ffprobe` が必要です。
 
 ### ダウンロード中の再生
 
@@ -152,11 +154,12 @@ async def play_demo(player):
 
 ## NiceGUI への組み込み
 
-ページごとにプレーヤーを 1 つ作成します。`MDCPlayer()` は既定で明示した動画と字幕のみを信頼します。相対パスは作業ディレクトリ基準です。ブラウザー入力には固定ルートを設定してください。`roots=["."]` で従来の制限に戻せます。`.strm` のローカル参照にはルート指定、リモート URL には `allow_remote` が必要です。ツールのパスは `MDCPlayer(ffmpeg=..., ffprobe=...)` で指定できます。
+ページごとにプレーヤーを作成します。既定ではファイルと URL へのアクセスを拒否します。同期関数 `allow_local(path)` は許可する場合のみ `True` を返します。参照ファイルや字幕も含め、解決前の絶対パスと解決後のパスを検証します。ワーカースレッドとイベントループで呼び出されるため、処理は短くしてください。URL には `allow_remote` を使います。
 
-**移行方法：** `MDCPlayer(path)` または `MDCPlayer(root=path)` → `MDCPlayer(roots=[path])`.
+`await player.track_counts(media)` は `(音声トラック数, 字幕トラック数)` を返します。リモートメディアや解析できない場合は `None` です。両方の解析と `open()` に同じ `ResolvedMedia` を渡します。
 
 ```python
+from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
@@ -165,10 +168,14 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 
 @ui.page("/")
 def index():
-    player = MDCPlayer(roots=["."])
+    folder = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
 
     async def play():
-        await player.open("demo.mp4", title="Demo")
+        media = await player.resolve_media("demo.mp4")
+        tracks = await player.embedded_subtitles(media)
+        player.set_subtitle_scale(100)
+        await player.open(media, title="Demo", subtitles=tracks)
 
     ui.button("Play", on_click=play)
     ui.button("Close", on_click=player.close)
@@ -183,11 +190,11 @@ ui.run(
 
 ### ホスト側の設定
 
-- **メディアとセッションの範囲。** `roots=[...]` で 1 つ以上のメディアルートを指定します。ルートは解決・重複除去され、指定順で照合されます。動画と外部字幕は別々のルートに置けます。ルート外へ解決される symlink / junction、ルート外のローカル `.strm` は拒否されます。非公開の `storage_secret` を使ってブラウザーセッションに署名し、`roots` 内にある閲覧許可済みのローカルファイルだけを渡してください。同じブラウザーセッションのタブは有効なメディア URL を共有できます。ファイルの切り替えやプレーヤーの終了で、それまでのメディアと PGS の URL は失効します。`PlayerAwareGZipMiddleware` を使うとメディアストリームが GZip 圧縮の対象から外れます。
+- **メディアとセッションの範囲。** 非公開の `storage_secret` を使ってブラウザーセッションに署名し、`allow_local` 内にある閲覧許可済みのローカルファイルだけを渡してください。同じブラウザーセッションのタブは有効なメディア URL を共有できます。ファイルの切り替えやプレーヤーの終了で、それまでのメディアと PGS の URL は失効します。`PlayerAwareGZipMiddleware` を使うとメディアストリームが GZip 圧縮の対象から外れます。
 - **エピソード移動。** 引数のない `previous` と `following` を `open()` に渡します。同期・非同期のどちらのコールバックも使えます。指定したコールバックに対応するボタンが表示されます。
 - **表示文言、設定、全画面。** `language="en"`、`"zh-Hans"`、`"zh-Hant"`、`"ja"`、`"ko"`、`"es"` を指定すると、英語、簡体字中国語、繁体字中国語、日本語、韓国語、スペイン語の組み込み文言を使用できます。`translate(key)` は引き続き個別の文言を上書きでき、選択した言語をフォールバックにします。`subtitle_font_scale` は初回の文字サイズ、`on_subtitle_font_scale(percent)` は変更の保存に使えます。既定ではブラウザーの全画面機能を使います。ネイティブウィンドウを持つホストは `on_fullscreen(enabled)` で全画面状態を管理できます。 `player.set_language("ja")` を呼ぶと、次の `open()` から日本語に切り替わります。独自の翻訳は維持されます。
 
-相対パスはルートの指定順に最初に見つかったファイルを使用します。`..` は解決後のファイルが許可されたルート内にある場合に限り使用できます。`.strm` は各 64 KiB、最大 8 ファイルまでで、循環参照は拒否します。ネットワーク共有には `await player.set_roots(paths)` を推奨します。`player.roots` への代入は同期的に検証します。動画または参照元ファイルの権限を失うと再生を終了し、権限を失った字幕は次に動画を開くまで削除します。
+ローカル権限の変更後に `player.refresh_permissions()` を呼び出すと、解決済みのオブジェクトが無効になり、許可されない動画と字幕を停止します。リモート再生は `await player.close()` で停止します。
 
 `MDCPlayer(allow_remote=check)` は参照先を含む最初の HTTP(S) または RTSP URL を同期または非同期関数に渡します。`True` の場合のみ許可します。省略時はリモート再生が無効になります。リダイレクトや入れ子のリソースには別途通信制限が必要です。HTTP(S) の解析結果は 60 秒間保持し、RTSP ではセッション間で共有しません。
 

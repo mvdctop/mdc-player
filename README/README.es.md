@@ -2,6 +2,7 @@
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español**
 
+[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
 [![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -9,11 +10,13 @@
 
 MDC Player es un reproductor independiente de vídeo basado en la web para NiceGUI. Admite reproducción en el navegador, remultiplexado con FFmpeg, selección de audio y subtítulos, navegación por capítulos y una barra de controles propia.
 
+MDC Player es un componente de código abierto de [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture).
+
 ![](screenshot1.jpg)
 
 ## Inicio rápido
 
-Usa Python 3.12. Guarda un archivo `demo.mp4` compatible con tu navegador en la raíz del repositorio y ejecuta allí estos comandos. La reproducción directa funciona sin FFmpeg.
+Usa Python 3.12+. Guarda un archivo `demo.mp4` compatible con tu navegador en la raíz del repositorio y ejecuta allí estos comandos. La reproducción directa funciona sin FFmpeg.
 
 ```sh
 python -m pip install .
@@ -22,7 +25,7 @@ python examples/basic.py
 
 Abre [la demostración](http://127.0.0.1:18081).
 
-En una función asíncrona de NiceGUI, pasa a `play()` un origen de confianza (archivo local, ruta UNC de Windows o URL HTTP(S) o RTSP). Usa cadenas para las URL. Las rutas relativas parten del directorio de trabajo. La cuenta del servidor necesita permiso de lectura en la carpeta compartida. Configura `storage_secret` en `ui.run()`. Cada llamada reutiliza y devuelve el reproductor de la página. Para entradas de usuarios, limita los archivos con `MDCPlayer(roots=[...])` y valida por separado los destinos remotos.
+En una función asíncrona de NiceGUI, pasa a `play()` un origen de confianza (archivo local, ruta UNC de Windows o URL HTTP(S) o RTSP). Usa cadenas para las URL. Las rutas relativas parten del directorio de trabajo. La cuenta del servidor necesita permiso de lectura en la carpeta compartida. Configura `storage_secret` en `ui.run()`. Cada llamada reutiliza y devuelve el reproductor de la página. Para entradas de usuarios, limita los archivos con `MDCPlayer(allow_local=check)` y valida por separado los destinos remotos.
 
 ```python
 from mdc_player import play
@@ -68,13 +71,12 @@ Las fuentes remotas están desactivadas por defecto: la aplicación debe habilit
 
 `MDCPlayer.open()` también acepta URL multimedia `http://` y `https://`. Los MP4, M4V y WebM compatibles con el navegador se reproducen directamente; el resto de medios HTTP se leen mediante FFmpeg. Las fuentes `rtsp://` siempre se remultiplexan con FFmpeg y la dirección RTSP no se expone al navegador.
 
-Un archivo `.strm` es un archivo de texto UTF-8 dentro de una de las raíces multimedia configuradas. Su primera línea no vacía y que no sea un comentario debe contener una URL compatible o una ruta local dentro de las raíces autorizadas:
+Abre el puntero UTF-8 con `await player.open("camera.strm")`. La primera línea que no esté vacía ni sea un comentario indica una URL o un archivo local. Cada ruta relativa parte del directorio de su puntero. Se permiten hasta ocho punteros de 64 KiB cada uno, sin ciclos.
 
 ```text
 https://media.example/video.mp4
 ```
 
-Ábrelo como un archivo local: `await player.open("camera.strm")`. El archivo `.strm` debe permanecer dentro de la raíz multimedia autorizada y el destino remoto se valida antes de reproducir. RTSP y los medios remotos que no se puedan reproducir directamente requieren `ffmpeg` y `ffprobe`.
 
 ### Reproducir durante la descarga
 
@@ -150,11 +152,12 @@ La tasa de transferencia (MB/s) mide los datos enviados por el servidor y excluy
 
 ## Integración con NiceGUI
 
-Crea un reproductor por página. Por defecto, `MDCPlayer()` confía solo en los vídeos y subtítulos indicados. Las rutas relativas parten del directorio de trabajo. Para entradas del navegador, fija las raíces; `roots=["."]` restaura el límite anterior. Los destinos locales de `.strm` requieren raíces explícitas y las URL remotas requieren `allow_remote`. Puedes indicar las rutas de los ejecutables con `MDCPlayer(ffmpeg=..., ffprobe=...)`.
+Crea un reproductor por página. El acceso a archivos y URL está desactivado por defecto. La función síncrona `allow_local(path)` debe devolver `True` solo para rutas autorizadas. Comprueba la ruta absoluta y la canónica de vídeos, punteros y subtítulos. Evita bloquear los hilos de trabajo y el bucle de eventos. Usa `allow_remote` para las URL.
 
-**Migración: sustituye** `MDCPlayer(path)` o `MDCPlayer(root=path)` por `MDCPlayer(roots=[path])`.
+`await player.track_counts(media)` devuelve `(pistas de audio, pistas de subtítulos)` o `None` para medios remotos o que no se pueden analizar. Usa el mismo `ResolvedMedia` para ambas consultas y para `open()`.
 
 ```python
+from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
@@ -163,10 +166,14 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 
 @ui.page("/")
 def index():
-    player = MDCPlayer(roots=["."])
+    folder = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
 
     async def play():
-        await player.open("demo.mp4", title="Demo")
+        media = await player.resolve_media("demo.mp4")
+        tracks = await player.embedded_subtitles(media)
+        player.set_subtitle_scale(100)
+        await player.open(media, title="Demo", subtitles=tracks)
 
     ui.button("Play", on_click=play)
     ui.button("Close", on_click=player.close)
@@ -181,11 +188,11 @@ ui.run(
 
 ### Configuración de la aplicación anfitriona
 
-- **Medios y sesión.** Usa `roots=[...]` para autorizar una o más raíces multimedia. Las raíces se resuelven, se deduplican y se comparan en el orden indicado. El vídeo y los subtítulos externos pueden estar en raíces distintas. Se rechazan los symlink / junction que salen de una raíz y los objetivos locales de `.strm` fuera de las raíces. Usa un `storage_secret` privado para firmar la sesión del navegador y proporciona solo archivos locales autorizados bajo `roots`. Las pestañas de una misma sesión pueden compartir el acceso a las URL de medios activas. Al cambiar de archivo o cerrar el reproductor, dejan de funcionar las URL anteriores de medios y PGS. Usa `PlayerAwareGZipMiddleware` para excluir el flujo de reproducción de la compresión GZip.
+- **Medios y sesión.** Usa un `storage_secret` privado para firmar la sesión del navegador y proporciona solo archivos locales autorizados bajo `allow_local`. Las pestañas de una misma sesión pueden compartir el acceso a las URL de medios activas. Al cambiar de archivo o cerrar el reproductor, dejan de funcionar las URL anteriores de medios y PGS. Usa `PlayerAwareGZipMiddleware` para excluir el flujo de reproducción de la compresión GZip.
 - **Navegación entre episodios.** Pasa las funciones sin argumentos `previous` y `following` a `open()`. Pueden ser síncronas o asíncronas. El reproductor muestra solo los controles para los que se haya proporcionado una función.
 - **Textos, preferencias y pantalla completa.** Pasa `language="en"`, `"zh-Hans"`, `"zh-Hant"`, `"ja"`, `"ko"` o `"es"` para usar los textos integrados en inglés, chino simplificado, chino tradicional, japonés, coreano o español. `translate(key)` sigue permitiendo sobrescribir textos individuales y usa el idioma seleccionado como alternativa. Usa `subtitle_font_scale` para restaurar el tamaño inicial y `on_subtitle_font_scale(percent)` para guardar cambios. Se utiliza la pantalla completa del navegador por defecto. Una aplicación con ventana nativa puede gestionar su estado con `on_fullscreen(enabled)`. `player.set_language("es")` cambia el idioma a español en la siguiente llamada a `open()` y conserva las traducciones personalizadas.
 
-Las rutas relativas usan el primer archivo encontrado en el orden de las raíces. Se admite `..` si el archivo resuelto queda en una raíz autorizada. Cada `.strm` admite hasta 64 KiB y cada cadena hasta 8 archivos sin ciclos. Para recursos de red usa `await player.set_roots(paths)`. Asignar `player.roots` valida de forma síncrona. Si el vídeo o un archivo de la cadena pierde el permiso, se cierra la reproducción. Los subtítulos revocados se eliminan hasta la próxima apertura.
+Tras modificar los permisos locales, llama a `player.refresh_permissions()` para invalidar los objetos resueltos y retirar vídeos y subtítulos sin autorización. Usa `await player.close()` para detener una sesión remota.
 
 `MDCPlayer(allow_remote=check)` llama a una función síncrona o asíncrona con la URL inicial HTTP(S) o RTSP, incluso si procede de un archivo. Debe devolver `True`. Sin función, la reproducción remota está desactivada. Restringe por separado las conexiones salientes para redirecciones y recursos anidados. La caché de análisis HTTP(S) dura 60 segundos. RTSP no se comparte entre sesiones.
 

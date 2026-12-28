@@ -2,6 +2,7 @@
 
 **English** · [简体中文](README/README.zh-Hans.md) · [繁體中文](README/README.zh-Hant.md) · [日本語](README/README.ja.md) · [한국어](README/README.ko.md) · [Español](README/README.es.md)
 
+[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -9,11 +10,13 @@
 
 MDC Player is a standalone local video player for NiceGUI with browser playback, FFmpeg remuxing, selectable audio and subtitles, chapter navigation, and a dedicated playback interface.
 
+MDC Player is an open-source component of [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture).
+
 ![](README/screenshot1.jpg)
 
 ## Quick start
 
-Use Python 3.12 or 3.13. Place a browser-compatible `demo.mp4` in the repository root and run these commands there. Direct playback works without FFmpeg.
+Use Python 3.12+. Place a browser-compatible `demo.mp4` in the repository root and run these commands there. Direct playback works without FFmpeg.
 
 ```sh
 python -m pip install .
@@ -22,7 +25,7 @@ python examples/basic.py
 
 Open [the demo](http://127.0.0.1:18081).
 
-Pass a trusted local file or Windows UNC path to `play()` in an async NiceGUI callback. For a trusted HTTP(S) or RTSP URL, pass a string and opt in for that call with `allow_remote=True`. Relative paths use the working directory. The server account needs read access to UNC shares. Set `storage_secret` in `ui.run()`. Calls reuse and return the player on this page. For user input, use fixed `MDCPlayer(roots=[...])` and leave remote playback disabled unless you have an explicit destination policy.
+Pass a trusted local file or Windows UNC path to `play()` in an async NiceGUI callback. For a trusted HTTP(S) or RTSP URL, pass a string and opt in for that call with `allow_remote=True`. Relative paths use the working directory. The server account needs read access to UNC shares. Set `storage_secret` in `ui.run()`. Calls reuse and return the player on this page. For user input, use `MDCPlayer(allow_local=check)` and leave remote playback disabled unless you have an explicit destination policy.
 
 ```python
 from mdc_player import play
@@ -79,7 +82,7 @@ Remote sources are disabled unless the host explicitly allows them (see **Host c
 
 Pass an HTTP(S) or RTSP URL to `await player.open(...)`. Direct HTTP(S) playback redirects the browser to the media URL. RTSP and remuxed HTTP(S) streams require server-side FFmpeg and ffprobe.
 
-To open a playlist pointer with `await player.open("camera.strm")`, put the UTF-8 file under a configured media root. Its first nonblank line that does not start with `#` must contain a supported URL or a local path within the configured roots. For example:
+Use `await player.open("camera.strm")`. The first nonblank, non-comment line in this UTF-8 file specifies a URL or local file. Relative targets start in the directory of each pointer. Each file is limited to 64 KiB, with up to eight pointers and no cycles.
 
 ```text
 https://media.example/video.mp4
@@ -159,11 +162,12 @@ Transfer rate (MB/s) measures data sent by the server. Direct remote playback by
 
 ## NiceGUI integration
 
-Create one player per page. Use `roots=["D:/Movies", "E:/TV"]` to authorize multiple directories. By default, `MDCPlayer()` trusts explicit local video and subtitle paths (including Windows UNC), not their parent directories. Relative paths start at the working directory. For browser input, configure fixed roots; `roots=["."]` restores the previous restriction. Local `.strm` targets require explicit roots. Remote URLs still require `allow_remote`. The player resolves and deduplicates roots in order and searches them in that order for relative paths. Videos and external subtitles can use different roots. Links that resolve outside the authorized roots are rejected. To specify tool paths, use `MDCPlayer(ffmpeg=..., ffprobe=...)`, or use `find_ffmpeg_tools()` for PATH/Windows winget discovery.
+Create one player per page. Local files and URLs are denied by default. Supply a fast synchronous `allow_local(path)` callback that returns `True` for authorized absolute paths. It runs before filesystem resolution and again on the canonical path, including pointers and subtitles. It may run on worker threads or the event loop. Use `allow_remote` for URLs.
 
-**Migration: replace** `MDCPlayer(path)` or `MDCPlayer(root=path)` with `MDCPlayer(roots=[path])`.
+`await player.track_counts(media)` returns `(audio_count, subtitle_count)` or `None` for remote or unprobeable media. Pass the same `ResolvedMedia` to both probes and to `open()`.
 
 ```python
+from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
@@ -173,10 +177,14 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware, find_ffmpeg_tools
 @ui.page("/")
 def index():
     ffmpeg, ffprobe = find_ffmpeg_tools()
-    player = MDCPlayer(roots=["."], ffmpeg=ffmpeg, ffprobe=ffprobe)
+    folder = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder), ffmpeg=ffmpeg, ffprobe=ffprobe)
 
     async def play():
-        await player.open("demo.mp4", title="Demo")
+        media = await player.resolve_media("demo.mp4")
+        tracks = await player.embedded_subtitles(media)
+        player.set_subtitle_scale(100)
+        await player.open(media, title="Demo", subtitles=tracks)
 
     ui.button("Play", on_click=play)
     ui.button("Close", on_click=player.close)
@@ -191,11 +199,11 @@ ui.run(
 
 ### Host configuration
 
-- **Media and session scope.** Use a private `storage_secret` for signed browser sessions. Give the player access only to authorized local files under `roots`. Tabs in the same browser session share access to active media URLs. Switching files or closing the player revokes old media and PGS requests. Use `PlayerAwareGZipMiddleware` to keep the playback stream out of GZip compression.
+- **Media and session scope.** Use a private `storage_secret` for signed browser sessions. Give the player access only to authorized local files approved by `allow_local`. Tabs in the same browser session share access to active media URLs. Switching files or closing the player revokes old media and PGS requests. Use `PlayerAwareGZipMiddleware` to keep the playback stream out of GZip compression.
 - **Episode navigation.** Set `previous` and `following` on `open()` to zero-argument callbacks. They can be synchronous or asynchronous. The player shows the controls for the supplied callbacks only.
 - **Labels, preferences, and fullscreen.** Choose `language="en"` (default), `"zh-Hans"`, `"zh-Hant"`, `"ja"`, `"ko"` or `"es"`. Override individual labels with `translate(key)`. Missing translations use the selected language. Pass `subtitle_font_scale` to restore the initial text size and `on_subtitle_font_scale(percent)` to save changes. The player uses browser fullscreen by default. A host with a native window can pass `on_fullscreen(enabled)` to manage its fullscreen state. `player.set_language("ja")` changes the language for the next `open()` call and preserves custom translations.
 
-With explicit roots, relative paths use the first matching file in root order. Paths containing `..` are accepted only if the resolved file stays inside an authorized root. Each `.strm` is limited to 64 KiB and chains to eight files. Cycles are rejected. Use `await player.set_roots(paths)` for network shares. Assigning `player.roots` validates synchronously. Losing access to a video or pointer closes playback. Revoked subtitles are removed until the next open.
+Call `player.refresh_permissions()` after local policy changes. This invalidates resolved handles, closes unauthorized playback and removes revoked subtitles. Use `await player.close()` to stop a remote session.
 
 `MDCPlayer(allow_remote=check)` calls a synchronous or async function with the initial HTTP(S) or RTSP URL, including targets from pointers. Return `True` to allow it. Without a callback, remote playback is disabled. Restrict outbound access separately for redirects and nested resources. HTTP(S) probe results expire after 60 seconds. RTSP results are session-local.
 

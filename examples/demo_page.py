@@ -11,12 +11,8 @@ _src = Path(__file__).resolve().parents[1] / "src"
 if not getattr(sys, "frozen", False) and (_src / "mdc_player" / "__init__.py").is_file():
     sys.path.insert(0, str(_src))
 
-from mdc_player import MDCPlayer, PlaybackSubtitle, PlayerAwareGZipMiddleware
+from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 from mdc_player.labels import get_labels
-from mdc_player.probe import (
-    probe_playback_subtitle_streams,
-    probe_playback_track_counts,
-)
 from mdc_player.tools import find_tool
 
 __all__ = ["LANGUAGES", "PlayerAwareGZipMiddleware", "demo_page"]
@@ -73,8 +69,13 @@ def demo_page(movie: str, language: str) -> None:
     ffprobe = find_tool("ffprobe") or "ffprobe"
     launch_url = movie if "://" in movie else None
     launch_path = Path(movie).expanduser().absolute() if movie and not launch_url else None
-    root = launch_path.parent if launch_path and launch_path.parent.is_dir() else Path.cwd()
-    player = MDCPlayer(roots=[root], ffmpeg=ffmpeg, ffprobe=ffprobe, language=language,
+    if launch_path and launch_path.parent.is_dir():
+        # Normalize the directory alias only. The player must authorize the file link itself.
+        root = launch_path.parent.resolve()
+        launch_path = root / launch_path.name
+    else:
+        root = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(root), ffmpeg=ffmpeg, ffprobe=ffprobe, language=language,
                        allow_remote=lambda url: url == launch_url)
     # Keep the entire URL server-side, including signed paths and query strings.
     launch_label = "▶ RTSP" if movie.lower().startswith("rtsp://") else "▶ HTTP(S)"
@@ -88,15 +89,17 @@ def demo_page(movie: str, language: str) -> None:
         generation += 1
         await player.close()
 
-    def inspect_media(raw):
+    async def inspect_media(raw):
         try:
             candidate = launch_path if launch_path and raw == movie else Path(raw)
-            base, relative = player.to_relative_media_path(candidate)
-            path = base / relative
+            media = await player.resolve_media(root / candidate)
+            if media.is_remote:
+                return None
+            counts = await player.track_counts(media)
+            subtitles = await player.embedded_subtitles(media)
+            return media, counts, subtitles
         except (ValueError, OSError, RuntimeError):
             return None
-        return (path, probe_playback_track_counts(path, ffprobe=ffprobe),
-                probe_playback_subtitle_streams(path, ffprobe=ffprobe) or [])
 
     # Warm the probe cache for the configured local movie only. Never open URLs
     # or probe arbitrary input while someone is typing in the path field.
@@ -106,7 +109,7 @@ def demo_page(movie: str, language: str) -> None:
         nonlocal warming
         if generation or "://" in movie or not movie:
             return
-        warming = asyncio.create_task(asyncio.to_thread(inspect_media, movie))
+        warming = asyncio.create_task(inspect_media(movie))
         try:
             await warming
         finally:
@@ -137,30 +140,24 @@ def demo_page(movie: str, language: str) -> None:
             if warming is not None and raw == movie:
                 result = await asyncio.shield(warming)
             else:
-                result = await asyncio.to_thread(inspect_media, raw)
+                result = await inspect_media(raw)
             if attempt != generation:
                 return
             if result is None:
+                counts = None
                 error = "missing"
                 refresh()
                 return
-            source_path, counts, subtitle_streams = result
-            source = source_path
-            subtitles = tuple(
-                PlaybackSubtitle(
-                    source_path,
-                    _subtitle_label(stream),
-                    stream=int(stream["index"]),
-                    absolute_stream=True,
-                    format="pgs" if stream.get("codec_name") == "hdmv_pgs_subtitle" else "text",
-                    default=bool(stream.get("disposition", {}).get("default")),
-                )
-                for stream in subtitle_streams
-            )
+            source, counts, subtitles = result
         error = None
         refresh()
-        await player.open(source, title="MDC Player", subtitles=subtitles)
-
+        try:
+            await player.open(source, title="MDC Player", subtitles=subtitles)
+        except (ValueError, OSError, RuntimeError):
+            if attempt == generation:
+                counts = None
+                error = "missing"
+                refresh()
 
     async def play():
         play_button.props("loading")
@@ -196,12 +193,3 @@ def demo_page(movie: str, language: str) -> None:
         play_button = ui.button(on_click=play)
         close_button = ui.button(icon="close", on_click=close).props("flat")
     refresh()
-
-
-def _subtitle_label(stream: dict) -> str:
-    tags = stream.get("tags", {})
-    language = tags.get("language", "")
-    title = tags.get("title", "")
-    codec = stream.get("codec_name", "subtitle").replace("_subtitle", "").upper()
-    details = " · ".join(part for part in (language, title, codec) if part)
-    return f"#{stream.get('index', '?')} {details or 'Subtitle'}"

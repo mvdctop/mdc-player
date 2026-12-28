@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from mdc_player.availability import Availability, initial_state
 from mdc_player.mp4_prefix import BLOCK, MP4Prefix, QuarterScan, inspect_mp4
-from mdc_player.player import _resolve_source
+from mdc_player.player import _resolve_media
 from mdc_player.probe import _input
 from mdc_player.streams import PlayerStreams
 
@@ -132,7 +132,7 @@ class DownloadTests(unittest.IsolatedAsyncioTestCase):
         for suffix in (".part", ".crdownload", ".!qB", ".td", ".downloading"):
             self.path = self.root / ("video.mp4" + suffix)
             self.path.touch()
-            self.assertEqual(_resolve_source(self.root, self.path).suffix, ".mp4")
+            self.assertEqual(_resolve_media(lambda p: p == self.path, self.path)[0].suffix, ".mp4")
             monitor = self.monitor()
             self.assertTrue(monitor.partial)
             final = self.path.with_suffix("")
@@ -183,4 +183,4 @@ class DownloadTests(unittest.IsolatedAsyncioTestCase):
         file = self.root / "secret.txt.part"
         file.touch()
         with self.assertRaises(ValueError):
-            _resolve_source(self.root, file)
+            _resolve_media(lambda p: p == file, file)

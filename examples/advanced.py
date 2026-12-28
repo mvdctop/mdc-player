@@ -8,7 +8,7 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 
 @ui.page("/")
 def index():
-    player = MDCPlayer(roots=["."])
+    player = MDCPlayer(allow_local=lambda path: path == Path.cwd() / "demo.mkv")
 
     async def play():
         await player.open(Path("demo.mkv"), title="Demo")

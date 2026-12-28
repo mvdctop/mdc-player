@@ -2,6 +2,7 @@
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
+[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
 [![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -9,11 +10,13 @@
 
 MDC Player 是基於 Web 的獨立 NiceGUI 影片播放器，支援瀏覽器直接播放、FFmpeg 重新封裝、多音軌、文字與 PGS 字幕、章節跳轉及自訂控制列。
 
+MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture) 的開源元件。
+
 ![](screenshot1.jpg)
 
 ## 快速開始
 
-請使用 Python 3.12。將瀏覽器支援的 `demo.mp4` 放在專案根目錄，並在該目錄執行以下指令。直接播放無須安裝 FFmpeg。
+請使用 Python 3.12+。將瀏覽器支援的 `demo.mp4` 放在專案根目錄，並在該目錄執行以下指令。直接播放無須安裝 FFmpeg。
 
 ```sh
 python -m pip install .
@@ -22,7 +25,7 @@ python examples/basic.py
 
 開啟[範例頁面](http://127.0.0.1:18081)。
 
-在 NiceGUI 非同步回呼中，向 `play()` 傳入可信的本機檔案路徑、Windows UNC 路徑、HTTP(S) 或 RTSP 位址。URL 請用字串。相對路徑從工作目錄解析，執行服務的帳戶需有共用目錄的讀取權限。`ui.run()` 需設定 `storage_secret`。重複呼叫會重用並傳回目前頁面的播放器。處理使用者輸入時，請用 `MDCPlayer(roots=[...])` 限制檔案範圍，並另行驗證遠端位址。
+在 NiceGUI 非同步回呼中，向 `play()` 傳入可信的本機檔案路徑、Windows UNC 路徑、HTTP(S) 或 RTSP 位址。URL 請用字串。相對路徑從工作目錄解析，執行服務的帳戶需有共用目錄的讀取權限。`ui.run()` 需設定 `storage_secret`。重複呼叫會重用並傳回目前頁面的播放器。處理使用者輸入時，請用 `MDCPlayer(allow_local=check)` 限制檔案範圍，並另行驗證遠端位址。
 
 ```python
 from mdc_player import play
@@ -70,13 +73,12 @@ HEVC 播放取決於瀏覽器、作業系統與裝置。
 
 `MDCPlayer.open()` 也支援 `http://` 與 `https://` 媒體 URL。瀏覽器支援的 MP4、M4V 與 WebM 會直接播放；其他 HTTP 媒體透過 FFmpeg 讀取。`rtsp://` 一律由 FFmpeg 重新封裝，RTSP 位址不會暴露給瀏覽器。
 
-`.strm` 是已設定媒體根目錄之一的 UTF-8 文字檔，第一個非空白、非註解行可以是支援的 URL 或授權根目錄內的本機路徑：
+使用 `await player.open("camera.strm")` 開啟 UTF-8 指標檔。第一個非空白、非註解行指定網址或本機檔案。相對路徑以各層指標所在目錄為準。每個檔案上限為 64 KiB，最多 8 層，禁止循環參照。
 
 ```text
 https://media.example/video.mp4
 ```
 
-像本機檔案一樣開啟：`await player.open("camera.strm")`。`.strm` 檔案仍必須位於授權媒體目錄內，遠端目標會先經過驗證。RTSP 與無法直接播放的遠端媒體需要 `ffmpeg` 和 `ffprobe`。
 
 ### 邊下載邊播放
 
@@ -152,11 +154,12 @@ async def play_demo(player):
 
 ## 整合 NiceGUI
 
-每個頁面各建立一個播放器。`MDCPlayer()` 預設信任明確指定的影片與字幕，不授權上層目錄。相對路徑以工作目錄為準。瀏覽器輸入請設定固定根目錄；`roots=["."]` 可恢復舊限制。`.strm` 的本機目標必須設定根目錄，遠端網址仍需 `allow_remote`。可透過 `MDCPlayer(ffmpeg=..., ffprobe=...)` 指定工具路徑。
+每頁建立一個播放器。預設拒絕本機檔案和遠端網址。同步回呼 `allow_local(path)` 僅在允許存取時回傳 `True`。解析前的絕對路徑與解析後的實際路徑都要通過檢查，包括指標和字幕。回呼可能在工作執行緒和事件迴圈執行，請避免阻塞。遠端網址由 `allow_remote` 授權。
 
-**舊版遷移：** `MDCPlayer(path)` 或 `MDCPlayer(root=path)` 改為 `MDCPlayer(roots=[path])`.
+`await player.track_counts(media)` 會傳回 `(音軌數, 字幕軌數)`。遠端媒體或無法偵測時傳回 `None`。軌道統計、字幕偵測及 `open()` 共用同一個 `ResolvedMedia`。
 
 ```python
+from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
@@ -165,10 +168,14 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 
 @ui.page("/")
 def index():
-    player = MDCPlayer(roots=["."])
+    folder = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
 
     async def play():
-        await player.open("demo.mp4", title="Demo")
+        media = await player.resolve_media("demo.mp4")
+        tracks = await player.embedded_subtitles(media)
+        player.set_subtitle_scale(100)
+        await player.open(media, title="Demo", subtitles=tracks)
 
     ui.button("Play", on_click=play)
     ui.button("Close", on_click=player.close)
@@ -183,11 +190,11 @@ ui.run(
 
 ### 宿主設定
 
-- **媒體與工作階段範圍。** 使用 `roots=[...]` 指定一個或多個媒體根目錄。根目錄會先解析、去重並依傳入順序比對；只提供 `roots` 下已授權的本機檔案，同一瀏覽器工作階段內的分頁可共用有效的媒體網址。影片和外掛字幕可位於不同根目錄；逃出根目錄的 symlink / junction 及本地 `.strm` 越界目標都會拒絕。切換檔案或關閉播放器後，舊媒體及 PGS 網址會失效。以 `PlayerAwareGZipMiddleware` 避免對播放器輸出的媒體串流使用 GZip 壓縮。
+- **媒體與工作階段範圍。** 使用私密的 `storage_secret` 簽署瀏覽器工作階段。只有 `allow_local` 授權的檔案可供播放。同一工作階段中的分頁可共用有效的媒體網址。切換或關閉影片後，舊的媒體與 PGS 網址會失效。使用 `PlayerAwareGZipMiddleware` 避免壓縮媒體串流。
 - **相鄰集數。** 在 `open()` 傳入不帶參數的 `previous` 和 `following` 回呼，支援同步及非同步函式。播放器只顯示已有回呼的操作入口。
 - **介面文字、偏好與全螢幕。** 傳入 `language="en"`、`"zh-Hans"`、`"zh-Hant"`、`"ja"`、`"ko"` 或 `"es"`，即可使用內建的英語、簡體中文、繁體中文、日語、韓語或西班牙語介面文字。`translate(key)` 仍可用來覆寫單一介面文字，並以所選語言作為後備。用 `subtitle_font_scale` 還原初始字級，以 `on_subtitle_font_scale(percent)` 儲存變更。預設使用瀏覽器全螢幕，使用原生視窗的宿主可透過 `on_fullscreen(enabled)` 管理視窗全螢幕。 呼叫 `player.set_language("zh-Hant")` 後，下次 `open()` 會使用繁體中文，並保留自訂翻譯。
 
-相對路徑依根目錄順序尋找第一個符合的檔案。含 `..` 的路徑僅在解析後仍位於授權目錄內時有效。每個 `.strm` 最多 64 KiB，最多串接 8 個檔案，禁止循環參照。網路共享建議用 `await player.set_roots(paths)`，直接設定 `player.roots` 會同步驗證目錄。影片或任一指標檔案失去授權時停止播放。撤銷授權的字幕會移除，重新授權後需重新開啟影片。
+變更本機權限後呼叫 `player.refresh_permissions()`。已解析的物件會失效，播放器會關閉未授權的影片並移除未授權的字幕。停止遠端播放請呼叫 `await player.close()`。
 
 `MDCPlayer(allow_remote=check)` 接受同步或非同步函式，參數為初始 HTTP(S) 或 RTSP 網址，包含指標檔案中的網址。僅回傳 `True` 時允許。省略回呼時預設停用遠端播放。重新導向和巢狀資源仍需另行限制對外連線。HTTP(S) 探測結果快取 60 秒，RTSP 不跨工作階段快取。
 

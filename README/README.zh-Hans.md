@@ -2,6 +2,7 @@
 
 [English](../README.md) · **简体中文** · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
+[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
 [![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -9,11 +10,13 @@
 
 MDC Player 是基于 Web 的独立 NiceGUI 视频播放器，支持浏览器直接播放、FFmpeg 重封装、多音轨、文字与 PGS 字幕、章节跳转和自定义控制栏。
 
+MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture) 的开源组件。
+
 ![](screenshot1.jpg)
 
 ## 快速开始
 
-使用 Python 3.12 或 3.13。将浏览器支持的 `demo.mp4` 放到仓库根目录，在该目录执行以下命令。直接播放无需安装 FFmpeg。
+使用 Python 3.12+。将浏览器支持的 `demo.mp4` 放到仓库根目录，在该目录执行以下命令。直接播放无需安装 FFmpeg。
 
 ```sh
 python -m pip install .
@@ -22,7 +25,7 @@ python examples/basic.py
 
 打开[示例页面](http://127.0.0.1:18081)。
 
-在 NiceGUI 异步回调中，向 `play()` 传入可信的本地文件路径、Windows UNC 路径、HTTP(S) 或 RTSP 地址。URL 请用字符串。相对路径从工作目录解析，运行服务的账户需有共享目录的读取权限。`ui.run()` 需设置 `storage_secret`。重复调用会复用并返回当前页面的播放器。处理用户输入时，请用 `MDCPlayer(roots=[...])` 限制文件范围，并单独校验远程地址。
+在 NiceGUI 异步回调中，向 `play()` 传入可信的本地文件路径、Windows UNC 路径、HTTP(S) 或 RTSP 地址。URL 请用字符串。相对路径从工作目录解析，运行服务的账户需有共享目录的读取权限。`ui.run()` 需设置 `storage_secret`。重复调用会复用并返回当前页面的播放器。处理用户输入时，请用 `MDCPlayer(allow_local=check)` 限制文件范围，并单独校验远程地址。
 
 ```python
 from mdc_player import play
@@ -79,13 +82,12 @@ HEVC 支持情况取决于浏览器、操作系统和设备。
 
 `MDCPlayer.open()` 也支持 `http://` 和 `https://` 媒体 URL。浏览器支持的 MP4、M4V 和 WebM 会直接播放；其他 HTTP 媒体通过 FFmpeg 读取。`rtsp://` 始终由 FFmpeg 重封装，RTSP 地址不会暴露给浏览器。
 
-`.strm` 是任一已授权的媒体根目录内的 UTF-8 文本文件，第一行非空、非注释内容可以是支持的 URL 或授权根目录内的本地路径：
+用 `await player.open("camera.strm")` 打开 UTF-8 指针文件。首个非空、非注释行指定 URL 或本地文件。相对路径以每层指针所在目录为准。单个指针最大 64 KiB，最多 8 层，禁止循环引用。
 
 ```text
 https://media.example/video.mp4
 ```
 
-像打开本地文件一样使用：`await player.open("camera.strm")`。`.strm` 文件仍必须位于授权媒体目录内，远程目标会先经过校验。RTSP 和无法直接播放的远程媒体需要 `ffmpeg` 与 `ffprobe`。
 
 ### 边下边播
 
@@ -161,12 +163,12 @@ async def play_demo(player):
 
 ## 接入 NiceGUI
 
-每个页面创建一个播放器实例。默认情况下，`MDCPlayer()` 直接接受可信 Python 代码指定的视频和字幕路径（包括 Windows UNC），相对路径从工作目录解析。每次只授权指定文件，不授权整个父目录。浏览器输入必须先用固定的 `roots=[...]` 限制范围；`roots=["."]` 可恢复原来的工作目录限制。`.strm` 指向本地文件时必须显式配置根目录，远程地址仍需 `allow_remote` 放行。可通过 `MDCPlayer(ffmpeg=..., ffprobe=...)`
-指定工具路径，也可用 `find_ffmpeg_tools()` 自动发现。
+每页创建一个播放器。默认拒绝本地文件和远程地址。同步回调 `allow_local(path)` 仅在允许访问时返回 `True`。解析前的绝对路径和解析后的真实路径都要通过检查，指针和字幕也一样。回调会在工作线程和事件循环中执行，请避免阻塞。远程地址使用 `allow_remote` 授权。
 
-**旧版迁移：** `MDCPlayer(path)` 或 `MDCPlayer(root=path)` 改为 `MDCPlayer(roots=[path])`.
+`await player.track_counts(media)` 返回 `(音轨数, 字幕轨数)`。远程媒体或无法探测时返回 `None`。轨道统计、字幕探测和 `open()` 共用同一个 `ResolvedMedia`。
 
 ```python
+from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
@@ -176,10 +178,14 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware, find_ffmpeg_tools
 @ui.page("/")
 def index():
     ffmpeg, ffprobe = find_ffmpeg_tools()
-    player = MDCPlayer(roots=["D:/Movies", "E:/TV"], ffmpeg=ffmpeg, ffprobe=ffprobe)
+    folder = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder), ffmpeg=ffmpeg, ffprobe=ffprobe)
 
     async def play():
-        await player.open("demo.mp4", title="Demo")
+        media = await player.resolve_media("demo.mp4")
+        tracks = await player.embedded_subtitles(media)
+        player.set_subtitle_scale(100)
+        await player.open(media, title="Demo", subtitles=tracks)
 
     ui.button("Play", on_click=play)
     ui.button("Close", on_click=player.close)
@@ -192,18 +198,13 @@ ui.run(
 )
 ```
 
-`roots` 是唯一的媒体根目录参数。根目录会先解析、按传入顺序去重，路径匹配也按这个顺序进行。
-视频和外挂字幕可以位于不同根目录；所有路径都会先解析后校验，根目录外文件以及
-解析到根目录外的 symlink / junction 都会被拒绝。本地 `.strm` 目标必须位于根目录列表中，
-HTTP(S) 和 RTSP 内容仍按远程播放逻辑处理。
-
 ### 宿主配置
 
-- **媒体与会话范围。** 使用私密的 `storage_secret` 为浏览器会话签名。处理不可信路径时，仅允许访问固定 `roots` 下的文件，同一浏览器会话内的标签页可共享有效媒体地址。切换文件或关闭播放器后，旧媒体和 PGS 地址失效。用 `PlayerAwareGZipMiddleware` 避免对播放器输出的媒体流执行 GZip 压缩。
+- **媒体与会话范围。** 使用私密的 `storage_secret` 为浏览器会话签名。处理不可信路径时，仅允许访问`allow_local` 授权的文件，同一浏览器会话内的标签页可共享有效媒体地址。切换文件或关闭播放器后，旧媒体和 PGS 地址失效。用 `PlayerAwareGZipMiddleware` 避免对播放器输出的媒体流执行 GZip 压缩。
 - **相邻集。** 在 `open()` 中传入无参数的 `previous` 和 `following` 回调，支持同步或异步函数。播放器仅显示已配置回调的入口。
 - **文案、偏好与全屏。** 传入 `language="en"`、`"zh-Hans"`、`"zh-Hant"`、`"ja"`、`"ko"` 或 `"es"`，即可使用内置的英语、简体中文、繁体中文、日语、韩语或西班牙语文案。`translate(key)` 仍可用于覆盖单个文案，并以所选语言作为回退。用 `subtitle_font_scale` 恢复初始字号，用 `on_subtitle_font_scale(percent)` 保存调整。默认使用浏览器全屏，原生窗口宿主可以通过 `on_fullscreen(enabled)` 管理窗口全屏。 调用 `player.set_language("zh-Hans")` 后，下次 `open()` 会使用简体中文，并保留自定义翻译。
 
-显式配置 `roots` 后，相对路径按根目录顺序查找首个匹配文件。含 `..` 的路径仅在解析后仍属于授权目录时有效。每个 `.strm` 最多 64 KiB，最多串联 8 个文件，拒绝循环引用。网络共享建议用 `await player.set_roots(paths)`，直接给 `player.roots` 赋值会同步校验目录。视频或任一指针文件失去授权时关闭播放。失去授权的字幕会被移除，重新授权后需重新打开视频才能加载。
+修改本地授权范围后调用 `player.refresh_permissions()`。已解析的对象会失效，播放器会关闭失去授权的视频并移除失去授权的字幕。撤销远程播放请调用 `await player.close()`。
 
 `MDCPlayer(allow_remote=check)` 接受同步或异步函数，参数是初始 HTTP(S) 或 RTSP 地址，包括从指针文件解析出的地址。只有返回 `True` 才放行。省略回调时默认拒绝远程播放。重定向和嵌套资源仍需宿主单独限制出站访问。HTTP(S) 探测结果缓存 60 秒，RTSP 不跨会话缓存。
 

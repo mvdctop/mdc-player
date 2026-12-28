@@ -2,19 +2,20 @@ import asyncio
 import tempfile
 import threading
 import unittest
-from inspect import signature
+from contextlib import chdir
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from nicegui import Client, app, ui
 
 from mdc_player import MDCPlayer, PlaybackSubtitle, play
-from mdc_player.player import (
-    _check_windows_anchor,
-    _normalise_roots,
-    _resolve,
-    _resolve_source,
-)
+from mdc_player.player import _resolve_file, _resolve_media, _MEDIA_TYPES
+from mdc_player.tools import expected_files, identity
+
+
+def _resolve_source(root, source):
+    path = source if "://" in str(source) else root / source
+    return _resolve_media(lambda p: p.is_relative_to(root), path)[0]
 
 
 def page_context(test):
@@ -31,7 +32,66 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
+        self.enterContext(chdir(self.root))
+        self.allowed = self.root
         (self.root / "demo.mp4").touch()
+
+    @page_context
+    @patch.object(ui, "run_javascript")
+    async def test_quick_play_latest_request_wins_during_prepare(self, send):
+        import mdc_player.player as module
+
+        first, second = self.root / "demo.mp4", self.root / "next.mp4"
+        second.touch()
+        client = ui.context.client
+        self.enterContext(patch.object(type(app.storage), "browser", {"id": "test"}))
+        self.enterContext(patch.object(module, "_optional_tools", return_value=("ffmpeg", "ffprobe")))
+        preparing, release, resolving, finish = (threading.Event() for _ in range(4))
+        prepare, resolve = module._prepare, module._resolve_media
+
+        def block_prepare(policy, media, *args):
+            if media.target == first:
+                preparing.set()
+                self.assertTrue(release.wait(5))
+            return prepare(policy, media, *args)
+
+        def block_resolve(policy, source):
+            if source == second:
+                resolving.set()
+                self.assertTrue(finish.wait(5))
+            return resolve(policy, source)
+
+        async def request(path):
+            with client:
+                return await play(path)
+
+        with patch.object(module, "_prepare", block_prepare), patch.object(module, "_resolve_media", block_resolve):
+            a = asyncio.create_task(request(first))
+            try:
+                self.assertTrue(await asyncio.to_thread(preparing.wait, 3))
+                b = asyncio.create_task(request(second))
+                self.assertTrue(await asyncio.to_thread(resolving.wait, 3))
+                release.set()
+                player = await a
+                self.addAsyncCleanup(player.close)
+                self.addCleanup(client.disconnect_handlers.remove, player.close)
+                self.assertIsNone(player._dialog)
+                finish.set()
+                self.assertIs(await b, player)
+                self.assertEqual(player._dialog.routes.streams.path, second)
+                send.assert_called_once()
+
+                resolving.clear()
+                finish.clear()
+                pending = asyncio.create_task(request(second))
+                self.assertTrue(await asyncio.to_thread(resolving.wait, 3))
+                await player.close()
+                finish.set()
+                await pending
+                self.assertIsNone(player._dialog)
+            finally:
+                release.set()
+                finish.set()
 
     async def test_play_path(self):
         other = self.root / "other"
@@ -51,7 +111,6 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(f'(...["{root.html_id}",', send.call_args.args[0])
             self.assertIs(await play(movie), player)
             self.assertTrue(first.is_deleted)
-            self.assertEqual(player.roots, ())
             self.assertEqual(player._dialog.routes.streams.path, movie)
             self.assertNotIn("影片", send.call_args.args[0])
             for url in ("http://media.example/movie.mp4?token=secret",
@@ -66,11 +125,10 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
                 unc = Path(r"\\nas\media\movie.mp4")
                 # Simulate an accessible share without contacting a network host.
                 with (patch.object(Path, "resolve", lambda path, **kwargs: path),
-                      patch.object(Path, "is_dir", return_value=True),
+                      patch("mdc_player.player._verify"),
                       patch.object(Path, "is_file", return_value=True),
                       patch("mdc_player.player.initial_state", return_value=(((1, 2), 0, 0), False))):
                     self.assertIs(await play(str(unc)), player)
-                    self.assertEqual(player.roots, ())
                     self.assertEqual(player._dialog.routes.streams.path, unc)
             self.assertIs(await play(movie), player)
             with self.assertRaisesRegex(ValueError, "Remote media denied"):
@@ -81,13 +139,13 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(player._dialog.routes.streams.path, movie)
 
     def test_boundary(self):
-        self.assertEqual(_resolve(self.root, "demo.mp4"), self.root / "demo.mp4")
+        self.assertEqual(_resolve_source(self.root, "demo.mp4").target, self.root / "demo.mp4")
         child = self.root / "child"
         child.mkdir()
         (child / "file.txt").touch()
         for source in ("../demo.mp4", "file.txt", "missing.mp4", "https://example.org/demo.mp4"):
             with self.assertRaises(ValueError):
-                _resolve(child, source)
+                _resolve_file(lambda p: p.is_relative_to(child), child / source, _MEDIA_TYPES)
 
     def test_local_containers_prefer_direct_playback(self):
         for suffix in (".mkv", ".mov", ".avi", ".ts", ".m2ts"):
@@ -103,16 +161,16 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
 
     def test_remote_and_strm_sources(self):
         source = _resolve_source(self.root, "https://example.org/video.mp4?token=abc")
-        self.assertEqual(source.input, "https://example.org/video.mp4?token=abc")
-        self.assertIsNone(source.local)
+        self.assertEqual(source.target, "https://example.org/video.mp4?token=abc")
+        self.assertFalse(source.is_strm)
         self.assertTrue(source.direct)
 
         (self.root / "remote.strm").write_text(
             "# a comment\nrtsp://camera.example/live\n", encoding="utf-8"
         )
         source = _resolve_source(self.root, "remote.strm")
-        self.assertEqual(source.input, "rtsp://camera.example/live")
-        self.assertEqual(source.local, self.root / "remote.strm")
+        self.assertEqual(source.target, "rtsp://camera.example/live")
+        self.assertEqual(source.pointers[-1], self.root / "remote.strm")
         self.assertFalse(source.direct)
 
     def test_strm_rejects_non_url_content(self):
@@ -120,74 +178,95 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             _resolve_source(self.root, "invalid.strm")
 
-    def test_windows_media_anchor_before_io(self):
-        roots = (PureWindowsPath("C:/Movies"), PureWindowsPath("//nas/TV/Series"))
-        for value in ("C:/Movies/a.mp4", "//NAS/tv/Series/a.mp4", "episode.mp4"):
-            _check_windows_anchor(PureWindowsPath(value), roots)
-        for value in ("D:/disk/a.mp4", "C:drive-relative.mp4", "//nas/other/x.mp4",
-                      "//outside.invalid/TV/a.mp4", "//?/UNC/other/TV/a.mp4"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                _check_windows_anchor(PureWindowsPath(value), roots)
-
-    @unittest.skipUnless(isinstance(Path(), PureWindowsPath), "Windows path resolution")
-    def test_sibling_share_directory_is_not_probed(self):
-        root = Path("//nas.invalid/videos/library")
-        with patch.object(Path, "resolve") as resolve:
-            with self.assertRaises(ValueError):
-                _resolve(root, "../private/movie.mp4")
-            resolve.assert_not_called()
-
-    @unittest.skipUnless(isinstance(Path(), PureWindowsPath), "Windows path resolution")
-    def test_unauthorized_unc_never_resolved(self):
-        pointer = self.root / "unc.strm"
-        pointer.write_text("//outside.invalid/share/a.mp4", encoding="utf8")
-        resolve = Path.resolve
-        calls = []
-
-        def record(path, **kwargs):
-            if path.drive.startswith("\\\\"):
-                calls.append(path)
-                raise FileNotFoundError
-            return resolve(path, **kwargs)
-
-        with patch.object(Path, "resolve", record):
-            for value in (pointer, "//outside.invalid/share/a.mp4"):
+    @unittest.skipUnless(isinstance(Path(), PureWindowsPath), "Windows paths")
+    def test_unc_and_device_policy_before_io(self):
+        for source in (r"\\nas\share\movie.mkv", r"Z:movie.mkv", r"\\.\pipe\movie.mkv", r"\\?\C:\movie.mkv"):
+            with self.subTest(source=source), patch.object(Path, "resolve") as resolve:
                 with self.assertRaises(ValueError):
-                    _resolve_source(self.root, value)
-        self.assertEqual(calls, [])
+                    _resolve_source(self.root, source)
+                resolve.assert_not_called()
 
-    def test_multiple_roots_and_path_helpers(self):
-        second_tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(second_tmp.cleanup)
-        second = Path(second_tmp.name).resolve()
-        (second / "episode.mkv").touch()
-        subtitle = second / "episode.srt"
-        subtitle.touch()
-        roots = (self.root, second)
+    @page_context
+    @patch.object(ui, "run_javascript")
+    async def test_resolved_media_scope_and_identity(self, _send):
+        player = self.make_player()
+        movie = self.root / "demo.mp4"
+        media = await player.resolve_media(movie)
+        with self.assertRaises(ValueError):
+            await self.make_player().open(media)
+        movie.rename(self.root / "old.mp4")
+        movie.touch()
+        with self.assertRaises(ValueError):
+            await player.open(media)
+        with self.assertRaises(ValueError):
+            await player.embedded_subtitles(media)
 
-        self.assertEqual(_resolve_source(roots, "demo.mp4").local, self.root / "demo.mp4")
-        self.assertEqual(_resolve_source(roots, "episode.mkv").local, second / "episode.mkv")
-        self.assertEqual(_resolve_source(roots, second / "episode.mkv").local, second / "episode.mkv")
+        with patch("mdc_player.player.probe_playback_track_counts") as probe:
+            with self.assertRaises(ValueError):
+                await player.track_counts(media)
+            probe.assert_not_called()
 
-        player = object.__new__(MDCPlayer)
-        player.roots = roots
-        self.assertEqual(player.find_matching_root("episode.mkv"), second)
-        self.assertTrue(player.is_path_allowed("episode.mkv"))
-        self.assertIsNone(player.find_matching_root("missing.mp4"))
-        self.assertEqual(player.to_relative_media_path("episode.mkv"), (second, Path("episode.mkv")))
-        self.assertEqual(player.find_matching_root(subtitle), second)
-        self.assertEqual(player.to_relative_media_path(subtitle), (second, Path("episode.srt")))
-        self.assertTrue(player.is_path_allowed(subtitle))
-        self.assertFalse(player.is_path_allowed(self.root.parent / "outside.mkv"))
+    @page_context
+    async def test_track_counts_use_authorized_snapshot(self):
+        player = self.make_player(ffprobe="custom-probe", allow_remote=lambda _: True)
+        movie = self.root / "demo.mp4"
+        pointer = self.root / "demo.strm"
+        pointer.write_text(movie.name, encoding="utf8")
+        media = await player.resolve_media(pointer)
+        remote = await player.resolve_media("https://example.org/demo.mp4")
 
-    def test_overlapping_roots_keep_argument_order(self):
-        nested = self.root / "nested"
-        nested.mkdir()
-        media = nested / "demo.mkv"
-        media.touch()
-        player = object.__new__(MDCPlayer)
-        player.roots = (self.root, nested)
-        self.assertEqual(player.find_matching_root(media), self.root)
+        def counts(path, *, ffprobe):
+            self.assertEqual(ffprobe, "custom-probe")
+            self.assertEqual(path, movie)
+            for file in (movie, pointer):
+                self.assertEqual(expected_files.get()[file][0], identity(file.stat()))
+            return (2, 3)
+
+        with patch("mdc_player.player.probe_playback_track_counts", side_effect=counts) as probe:
+            self.assertEqual(await player.track_counts(media), (2, 3))
+            self.assertIsNone(await player.track_counts(remote))
+            with self.assertRaises(ValueError):
+                await self.make_player().track_counts(media)
+            player.refresh_permissions()
+            with self.assertRaises(ValueError):
+                await player.track_counts(media)
+            probe.assert_called_once()
+
+    @page_context
+    async def test_track_counts_discard_replacement_during_probe(self):
+        player = self.make_player()
+        media = await player.resolve_media("demo.mp4")
+
+        def replace_file(path, **kwargs):
+            path.rename(self.root / "old.mp4")
+            path.touch()
+            return (1, 0)
+
+        with patch("mdc_player.player.probe_playback_track_counts", side_effect=replace_file):
+            with self.assertRaises(ValueError):
+                await player.track_counts(media)
+
+    @page_context
+    async def test_local_policy_fails_closed(self):
+        for policy in (None, lambda _: 1, lambda _: 1 / 0):
+            with self.assertRaises(ValueError):
+                await self.make_player(allow_local=policy).resolve_media("demo.mp4")
+
+    @page_context
+    async def test_refresh_invalidates_remote_handles(self):
+        player = self.make_player(allow_remote=lambda _: True)
+        media = await player.resolve_media("https://example.org/demo.mp4")
+        player.refresh_permissions()
+        with self.assertRaises(ValueError):
+            await player.open(media)
+
+    @page_context
+    async def test_close_invalidates_handles(self):
+        player = self.make_player()
+        media = await player.resolve_media("demo.mp4")
+        await player.close()
+        with self.assertRaises(ValueError):
+            await player.open(media)
 
     def test_symlink_outside_root_is_rejected(self):
         outside = self.root.parent / "outside.mkv"
@@ -201,36 +280,31 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             _resolve_source(self.root, link.name)
 
-    def test_local_strm_targets_are_validated_against_all_roots(self):
+    def test_nested_strm_targets_are_relative_to_each_pointer(self):
         second = self.root / "second"
         second.mkdir()
         target = second / "episode.mkv"
         target.touch()
-        (self.root / "local.strm").write_text("../second/episode.mkv\n", encoding="utf-8")
-        source = _resolve_source((self.root, second), "local.strm")
-        self.assertEqual(source.input, target)
-        self.assertEqual(source.local, target)
+        (self.root / "local.strm").write_text("second/next.strm", encoding="utf-8")
+        (second / "next.strm").write_text("episode.mkv", encoding="utf-8-sig")
+        source = _resolve_source(self.root, "local.strm")
+        self.assertEqual(source.target, target)
+        self.assertEqual(len(source.pointers), 2)
 
         outside = self.root.parent / "outside.mkv"
         outside.touch()
         self.addCleanup(outside.unlink)
         (self.root / "outside.strm").write_text(str(outside), encoding="utf-8")
         with self.assertRaises(ValueError):
-            _resolve_source((self.root, second), "outside.strm")
+            _resolve_source(self.root, "outside.strm")
 
     def test_strm_remote_protocols_remain_remote(self):
         for scheme in ("http", "https", "rtsp"):
             path = self.root / f"{scheme}.strm"
             path.write_text(f"{scheme}://example.org/live\n", encoding="utf-8")
             source = _resolve_source(self.root, path.name)
-            self.assertEqual(source.input, f"{scheme}://example.org/live")
-            self.assertEqual(source.local, path)
-
-    def test_constructor_defaults_and_validates_roots(self):
-        with patch.object(type(app.storage), "browser", {"id": "test"}), self.assertRaises(ValueError):
-            MDCPlayer(roots=[])
-        self.assertEqual(signature(MDCPlayer).parameters["roots"].default, None)
-        self.assertEqual(_normalise_roots([self.root, self.root]), (self.root,))
+            self.assertEqual(source.target, f"{scheme}://example.org/live")
+            self.assertEqual(source.pointers[-1], path)
 
     @page_context
     @patch.object(ui, 'run_javascript')
@@ -240,7 +314,7 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
             patch("mdc_player.player.find_ffmpeg_tools",
                   return_value=("detected-ffmpeg", "detected-ffprobe")),
         ):
-            player = MDCPlayer(roots=[self.root])
+            player = MDCPlayer(allow_local=lambda p: p.is_relative_to(self.root))
         self.assertEqual(player._tools, ("detected-ffmpeg", "detected-ffprobe"))
         self.addCleanup(ui.context.client.disconnect_handlers.remove, player.close)
         before = list(app.routes)
@@ -265,7 +339,8 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
 
     def make_player(self, **kwargs):
         with patch.object(type(app.storage), "browser", {"id": "test"}):
-            player = MDCPlayer(roots=kwargs.pop("roots", [self.root]), **kwargs)
+            kwargs.setdefault("allow_local", lambda p: p.is_relative_to(self.allowed))
+            player = MDCPlayer(**kwargs)
         self.addCleanup(ui.context.client.disconnect_handlers.remove, player.close)
         self.addAsyncCleanup(player.close)
         return player
@@ -275,7 +350,7 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
     async def test_trusted_files_without_directory_grants(self, _send):
         from contextlib import chdir
 
-        player = self.make_player(roots=None)
+        player = self.make_player()
         movie = self.root / "demo.mp4"
         sidecar = self.root / "demo.srt"
         sidecar.touch()
@@ -291,18 +366,18 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(player._dialog.routes._contains(sidecar))
         pointer = self.root / "local.strm"
         pointer.write_text(str(movie), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "explicit media roots"):
-            await player.open(pointer)
+        await player.open(pointer)
         restricted = self.root / "restricted"
         restricted.mkdir()
-        await player.set_roots([restricted])
+        self.allowed = restricted
+        player.refresh_permissions()
         self.assertIsNone(player._dialog)
         with self.assertRaises(ValueError):
             await player.open(movie)
 
     @page_context
     @patch.object(ui, "run_javascript")
-    async def test_revoke_roots(self, _send):
+    async def test_revoke_permissions(self, _send):
         player = self.make_player()
         videos = self.root / "videos"
         videos.mkdir()
@@ -313,13 +388,15 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         await dialog.routes.subtitles.select({"index": 0, "serial": 1}, lambda _: None)
         self.assertIn(0, dialog.routes.subtitles.cache)
         with patch.object(dialog, "dispatch") as dispatch:
-            await player.set_roots([videos])
+            self.allowed = videos
+            player.refresh_permissions()
             dispatch.assert_called_once_with("mdcsubtitlerevoke", [0])
         self.assertIs(player._dialog, dialog)
         self.assertFalse(dialog.routes.subtitles.cache)
         other = self.root / "other"
         other.mkdir()
-        player.roots = [other]
+        self.allowed = other
+        player.refresh_permissions()
         self.assertTrue(dialog.is_deleted)
         self.assertTrue(dialog.routes.streams.cancel.is_set())
 
@@ -384,7 +461,8 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         (folder / "film.mp4").touch()
         (self.root / "film.strm").write_text("media/film.mp4")
         await player.open("film.strm")
-        player.roots = [folder]
+        self.allowed = folder
+        player.refresh_permissions()
         self.assertIsNone(player._dialog)
 
     @page_context

@@ -2,6 +2,8 @@ import asyncio
 import io
 import json
 import struct
+import sys
+from types import SimpleNamespace
 import tempfile
 import threading
 import unittest
@@ -12,9 +14,10 @@ from PIL import Image
 
 from mdc_player import PlaybackSubtitle
 from mdc_player.pgs import decode_sup
-from mdc_player.player import _subtitle_track
+from mdc_player.player import _prepare_track
 from mdc_player.streams import PlayerStreams
-from mdc_player.subtitles import PlayerSubtitles, load_playback_subtitle
+from mdc_player.subtitles import PlayerSubtitles, embedded_tracks, load_playback_subtitle
+from mdc_player.tools import expected_files, identity
 
 
 def sup_fixture():
@@ -50,8 +53,32 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
         self.subtitles = PlayerSubtitles((self.pgs, self.sidecar), self.streams, "/pgs/", lambda _: True)
         self.addCleanup(self.subtitles.close)
 
+    def test_mediainfo_fallback_uses_verified_stream(self):
+        self.media.write_bytes(b"original")
+        info = self.media.stat()
+        streams = []
+
+        def parse(stream):
+            streams.append(stream)
+            self.assertEqual(stream.read(), b"original")
+            track = SimpleNamespace(format="UTF-8", language="en", title="Text")
+            return SimpleNamespace(text_tracks=[track])
+
+        module = SimpleNamespace(MediaInfo=SimpleNamespace(parse=parse))
+        token = expected_files.set({self.media: (identity(info), info.st_size)})
+        self.addCleanup(expected_files.reset, token)
+        with (patch.dict(sys.modules, pymediainfo=module),
+              patch("mdc_player.subtitles.probe_playback_subtitle_streams", return_value=None)):
+            tracks = embedded_tracks(self.media, "ffprobe")
+            self.assertEqual(tracks[0].stream, 0)
+            self.assertTrue(streams[0].closed)
+            self.media.rename(self.root / "old.mkv")
+            self.media.write_bytes(b"replacement")
+            self.assertEqual(embedded_tracks(self.media, "ffprobe"), ())
+            self.assertEqual(len(streams), 1)
+
     def test_host_paths_and_text(self):
-        vtt = load_playback_subtitle(_subtitle_track(self.root, self.media, self.sidecar))
+        vtt = load_playback_subtitle(_prepare_track(lambda p: p.is_relative_to(self.root), self.media, self.sidecar))
         self.assertEqual(vtt, "WEBVTT\n\n00:00:00.500 --> 00:00:03.000\nText\n")
         other = self.root / "other.mkv"
         other.touch()
@@ -59,7 +86,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
                       PlaybackSubtitle(self.media, "Relative PGS", 0, False, "pgs"),
                       PlaybackSubtitle(self.text, "Bogus stream", 1)):
             with self.assertRaises(ValueError):
-                _subtitle_track(self.root, self.media, track)
+                _prepare_track(lambda p: p.is_relative_to(self.root), self.media, track)
 
     def test_media_and_sidecar_can_use_different_roots(self):
         second = self.root / "subtitles"
@@ -67,7 +94,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
         sidecar = second / "demo.srt"
         sidecar.write_bytes(self.text.read_bytes())
         track = PlaybackSubtitle(sidecar, "Text")
-        result = _subtitle_track((self.root, second), self.media, track)
+        result = _prepare_track(lambda p: p == sidecar, self.media, track)
         self.assertEqual(result.path, sidecar)
         self.assertEqual(load_playback_subtitle(result).splitlines()[-1], "Text")
 

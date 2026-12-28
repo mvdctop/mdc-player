@@ -2,6 +2,7 @@
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md)
 
+[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
 [![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -9,11 +10,13 @@
 
 MDC Player는 NiceGUI용 독립형 웹 기반 동영상 플레이어입니다. 브라우저 직접 재생, FFmpeg 리먹싱, 오디오·자막 트랙 전환, 챕터 이동, 자체 재생 컨트롤을 지원합니다.
 
+MDC Player는 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture)의 오픈 소스 구성 요소입니다.
+
 ![](screenshot1.jpg)
 
 ## 빠른 시작
 
-Python 3.12를 사용하세요. 브라우저에서 재생할 수 있는 `demo.mp4`를 저장소 루트에 놓고 해당 디렉터리에서 다음 명령을 실행하세요. 직접 재생에는 FFmpeg가 필요하지 않습니다.
+Python 3.12+를 사용하세요. 브라우저에서 재생할 수 있는 `demo.mp4`를 저장소 루트에 놓고 해당 디렉터리에서 다음 명령을 실행하세요. 직접 재생에는 FFmpeg가 필요하지 않습니다.
 
 ```sh
 python -m pip install .
@@ -22,7 +25,7 @@ python examples/basic.py
 
 [데모 페이지](http://127.0.0.1:18081)를 엽니다.
 
-NiceGUI 비동기 콜백에서 신뢰할 수 있는 로컬 파일 경로, Windows UNC 경로, HTTP(S) 또는 RTSP 주소를 `play()`에 전달하세요. URL은 문자열로 지정합니다. 상대 경로는 작업 디렉터리를 기준으로 하며 서버 실행 계정에 공유 폴더 읽기 권한이 필요합니다. `ui.run()`에 `storage_secret`을 설정하세요. 호출할 때마다 해당 페이지의 플레이어를 재사용하고 반환합니다. 사용자 입력은 `MDCPlayer(roots=[...])`로 파일 범위를 제한하고 원격 주소는 별도로 검증하세요.
+NiceGUI 비동기 콜백에서 신뢰할 수 있는 로컬 파일 경로, Windows UNC 경로, HTTP(S) 또는 RTSP 주소를 `play()`에 전달하세요. URL은 문자열로 지정합니다. 상대 경로는 작업 디렉터리를 기준으로 하며 서버 실행 계정에 공유 폴더 읽기 권한이 필요합니다. `ui.run()`에 `storage_secret`을 설정하세요. 호출할 때마다 해당 페이지의 플레이어를 재사용하고 반환합니다. 사용자 입력은 `MDCPlayer(allow_local=check)`로 파일 범위를 제한하고 원격 주소는 별도로 검증하세요.
 
 ```python
 from mdc_player import play
@@ -70,13 +73,12 @@ HEVC 재생 여부는 브라우저, 운영체제와 기기에 따라 달라집�
 
 `MDCPlayer.open()`은 `http://` 및 `https://` 미디어 URL도 지원합니다. 브라우저가 재생할 수 있는 MP4, M4V, WebM은 직접 재생하고, 그 외 HTTP 미디어는 FFmpeg으로 읽습니다. `rtsp://`는 항상 FFmpeg으로 리먹싱하며 RTSP 주소를 브라우저에 노출하지 않습니다.
 
-`.strm`은 설정된 미디어 루트 중 하나에 있는 UTF-8 텍스트 파일입니다. 비어 있지 않고 주석이 아닌 첫 줄에 지원되는 URL 또는 허용된 루트 안의 로컬 경로를 적습니다.
+UTF-8 참조 파일을 `await player.open("camera.strm")`으로 엽니다. 빈 줄과 주석을 제외한 첫 줄에 URL 또는 로컬 경로를 지정합니다. 상대 경로의 기준은 각 참조 파일의 폴더입니다. 파일당 최대 64 KiB, 최대 8단계이며 순환 참조는 허용되지 않습니다.
 
 ```text
 https://media.example/video.mp4
 ```
 
-`await player.open("camera.strm")`처럼 로컬 미디어 파일과 동일하게 엽니다. `.strm` 파일은 허용된 미디어 루트 안에 있어야 하며 원격 대상은 재생 전에 검증됩니다. RTSP와 직접 재생할 수 없는 원격 미디어에는 `ffmpeg`와 `ffprobe`가 필요합니다.
 
 ### 다운로드 중 재생
 
@@ -152,11 +154,12 @@ async def play_demo(player):
 
 ## NiceGUI 연동
 
-페이지마다 플레이어를 하나씩 만드세요. `MDCPlayer()`는 기본적으로 지정한 영상과 자막 파일만 신뢰합니다. 상대 경로는 작업 디렉터리를 기준으로 합니다. 브라우저 입력에는 고정 루트를 설정하세요. `roots=["."]`로 기존 제한을 복원합니다. `.strm`의 로컬 대상에는 명시적 루트가, 원격 URL에는 `allow_remote`가 필요합니다. `MDCPlayer(ffmpeg=..., ffprobe=...)`로 실행 파일 경로를 지정할 수 있습니다.
+페이지마다 플레이어를 하나 만드세요. 기본적으로 파일과 URL 접근이 차단됩니다. 동기 함수 `allow_local(path)`는 허용할 때만 `True`를 반환합니다. 참조 파일과 자막을 포함하여 해석 전 절대 경로와 해석 후 실제 경로를 검사합니다. 작업 스레드와 이벤트 루프에서 실행되므로 차단 작업을 피하세요. URL은 `allow_remote`로 승인합니다.
 
-**마이그레이션:** `MDCPlayer(path)` 또는 `MDCPlayer(root=path)` → `MDCPlayer(roots=[path])`.
+`await player.track_counts(media)`는 `(오디오 트랙 수, 자막 트랙 수)`를 반환합니다. 원격 미디어이거나 분석할 수 없으면 `None`을 반환합니다. 두 분석과 `open()`에 같은 `ResolvedMedia`를 전달하세요.
 
 ```python
+from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
@@ -165,10 +168,14 @@ from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 
 @ui.page("/")
 def index():
-    player = MDCPlayer(roots=["."])
+    folder = Path.cwd().resolve()
+    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
 
     async def play():
-        await player.open("demo.mp4", title="Demo")
+        media = await player.resolve_media("demo.mp4")
+        tracks = await player.embedded_subtitles(media)
+        player.set_subtitle_scale(100)
+        await player.open(media, title="Demo", subtitles=tracks)
 
     ui.button("Play", on_click=play)
     ui.button("Close", on_click=player.close)
@@ -183,11 +190,11 @@ ui.run(
 
 ### 호스트 설정
 
-- **미디어 및 세션 범위.** `roots=[...]`로 하나 이상의 미디어 루트를 지정합니다. 루트는 resolve 및 중복 제거 후 지정한 순서대로 매칭합니다. 영상과 외부 자막은 서로 다른 루트에 둘 수 있습니다. 루트 밖으로 해석되는 symlink / junction, 루트 밖을 가리키는 로컬 `.strm`은 거부됩니다. 비공개 `storage_secret`을 사용해 브라우저 세션에 서명하고 `roots` 아래의 접근 권한이 있는 로컬 파일만 전달합니다. 같은 브라우저 세션의 탭은 활성 미디어 URL을 공유할 수 있습니다. 파일을 바꾸거나 플레이어를 닫으면 기존 미디어와 PGS URL이 만료됩니다. 재생 스트림이 GZip 압축 대상에서 제외되도록 `PlayerAwareGZipMiddleware`를 사용하세요.
+- **미디어 및 세션 범위.** 비공개 `storage_secret`을 사용해 브라우저 세션에 서명하고 `allow_local` 아래의 접근 권한이 있는 로컬 파일만 전달합니다. 같은 브라우저 세션의 탭은 활성 미디어 URL을 공유할 수 있습니다. 파일을 바꾸거나 플레이어를 닫으면 기존 미디어와 PGS URL이 만료됩니다. 재생 스트림이 GZip 압축 대상에서 제외되도록 `PlayerAwareGZipMiddleware`를 사용하세요.
 - **에피소드 이동.** 인수가 없는 `previous`와 `following` 콜백을 `open()`에 전달합니다. 동기 함수와 비동기 함수 모두 사용할 수 있습니다. 콜백을 제공한 방향의 버튼만 표시됩니다.
 - **문구, 환경 설정, 전체 화면.** `language="en"`, `"zh-Hans"`, `"zh-Hant"`, `"ja"`, `"ko"`, `"es"`를 지정하면 영어, 중국어 간체, 중국어 번체, 일본어, 한국어 및 스페인어 내장 문구를 사용할 수 있습니다. `translate(key)`는 계속해서 개별 문구를 덮어쓰며 선택한 언어를 대체값으로 사용합니다. `subtitle_font_scale`로 초기 자막 크기를 복원하고 `on_subtitle_font_scale(percent)`로 변경 사항을 저장할 수 있습니다. 기본값은 브라우저 전체 화면이며, 네이티브 창을 쓰는 호스트는 `on_fullscreen(enabled)`로 전체 화면 상태를 관리할 수 있습니다. `player.set_language("ko")`를 호출하면 다음 `open()`부터 한국어를 사용하며 사용자 지정 번역도 유지됩니다.
 
-상대 경로는 루트 순서대로 처음 찾은 파일을 사용합니다. `..`는 최종 파일이 허용된 루트 안에 있을 때만 허용합니다. `.strm`은 파일당 64 KiB, 최대 8개까지 연결할 수 있으며 순환 참조는 거부합니다. 네트워크 공유에는 `await player.set_roots(paths)`를 권장합니다. `player.roots`에 직접 할당하면 동기적으로 검사합니다. 영상 또는 참조 파일의 권한이 사라지면 재생을 종료하고, 권한이 취소된 자막은 다음에 영상을 열 때까지 제거합니다.
+로컬 권한 변경 후 `player.refresh_permissions()`를 호출하면 기존 객체가 무효화되고 권한이 취소된 영상과 자막이 중지됩니다. 원격 재생은 `await player.close()`로 중지하세요.
 
 `MDCPlayer(allow_remote=check)`는 참조 파일의 주소를 포함한 최초 HTTP(S) 또는 RTSP URL을 동기 또는 비동기 함수에 전달합니다. `True`를 반환해야 허용합니다. 생략하면 원격 재생이 비활성화됩니다. 리디렉션과 중첩 리소스는 별도로 외부 연결을 제한하세요. HTTP(S) 분석 결과는 60초 동안 캐시하며 RTSP는 세션 간에 공유하지 않습니다.
 

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from starlette.responses import JSONResponse, Response
 
-from .probe import playback_tool
+from .probe import playback_tool, probe_playback_subtitle_streams
 from .tools import open_verified, spawn_media
 
 FFMPEG_INPUTS = {'.ass': 'ass', '.ssa': 'ass', '.mkv': 'matroska', '.mp4': 'mov', '.m4v': 'mov'}
@@ -33,6 +33,42 @@ class PlaybackSubtitle:
     @property
     def embedded(self) -> bool:
         return self.stream is not None and Path(self.path).suffix.lower() in EMBEDDED_SUBTITLE_CONTAINERS
+
+
+def embedded_tracks(path: Path, ffprobe: str) -> tuple[PlaybackSubtitle, ...]:
+    if path.suffix.lower() not in EMBEDDED_SUBTITLE_CONTAINERS:
+        return ()
+    streams = probe_playback_subtitle_streams(path, ffprobe=ffprobe)
+    if streams is None:
+        # Hosts with MediaInfo can still select text streams when ffprobe is unavailable.
+        try:
+            from pymediainfo import MediaInfo
+            stream, _ = open_verified(path)
+            with stream:
+                embedded = MediaInfo.parse(stream).text_tracks
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+            return ()
+        tracks = []
+        for index, track in enumerate(embedded):
+            if (track.format or "").casefold() in {"utf-8", "ass", "ssa", "webvtt", "timed text", "tx3g", "subrip"}:
+                label = " · ".join(filter(None, (f"#{index + 1}", track.language, track.title, track.format)))
+                default = str(getattr(track, "default", "")).strip().lower() in {"yes", "true", "1"}
+                tracks.append(PlaybackSubtitle(path, label, index, default=default))
+        return tuple(tracks)
+    tracks = []
+    for number, stream in enumerate(streams, 1):
+        codec = stream.get("codec_name")
+        index = stream.get("index")
+        pgs = codec == "hdmv_pgs_subtitle" and path.suffix.lower() == ".mkv"
+        if type(index) is not int or index < 0 or not (pgs or codec in {
+                "ass", "ssa", "subrip", "text", "webvtt", "mov_text"}):
+            continue
+        tags = stream.get("tags") or {}
+        label = " · ".join(filter(None, (f"#{number}", tags.get("language"),
+                                         tags.get("title", "")[:100], "PGS" if pgs else codec.upper())))
+        tracks.append(PlaybackSubtitle(path, label, index, True, "pgs" if pgs else "text",
+                                       (stream.get("disposition") or {}).get("default") == 1))
+    return tuple(tracks)
 
 
 class FFmpegUnavailable(OSError):

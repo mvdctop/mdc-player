@@ -27,7 +27,8 @@ def serve():
         def window(enabled):
             feedback.set_text(f"Window {enabled}")
 
-        player = MDCPlayer(roots=["."], translate=lambda key: "Dismiss" if key == "close" else None,
+        allowed = Path.cwd()
+        player = MDCPlayer(allow_local=lambda p: p.is_relative_to(allowed), translate=lambda key: "Dismiss" if key == "close" else None,
                            subtitle_font_scale=125, on_subtitle_font_scale=lambda scale: feedback.set_text(f"Size {scale}"),
                            on_fullscreen=window if native else None)
         tracks = (
@@ -39,7 +40,8 @@ def serve():
         )
 
         async def play(title, previous=None, following=None):
-            await player.set_roots(["."])
+            nonlocal allowed
+            allowed = Path.cwd()
             await player.open("videos/demo.mkv", title=title, subtitles=tracks, previous=previous, following=following)
 
         async def first():
@@ -55,10 +57,15 @@ def serve():
             await play_file(Path("private-demo.mp4").resolve())
 
         async def remote_mp4():
-            await play_file(f"http://127.0.0.1:{os.environ['MDC_TEST_PORT']}/fixture.mp4?token=test")
+            await play_file(
+                f"http://127.0.0.1:{os.environ['MDC_TEST_PORT']}/fixture.mp4?token=test",
+                allow_remote=True,
+            )
 
         async def restrict():
-            await player.set_roots(["videos"])
+            nonlocal allowed
+            allowed = Path.cwd() / "videos"
+            player.refresh_permissions()
 
         ui.button("Restrict", on_click=restrict)
         ui.button("Open HTTP", on_click=remote_mp4)
@@ -163,7 +170,7 @@ def check(browser, url):
     page.get_by_role("button", name="Open player").click()
     player = page.locator(".mdc-video-player")
     video = player.locator("video")
-    settings = player.get_by_role("button", name="Settings")
+    settings = player.get_by_role("button", name="Settings", exact=True)
     text = player.locator(".mdc-video-text-subtitles")
     expect(player.get_by_role("button", name="Previous episode")).to_have_count(0)
     expect(player.get_by_role("button", name="Next episode")).to_be_visible()
