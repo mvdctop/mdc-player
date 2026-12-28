@@ -1,4 +1,4 @@
-# MDC Player
+# MDC Player – 适用于 NiceGUI 的高级 Python 网页视频播放器
 
 [English](../README.md) · **简体中文** · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
@@ -8,11 +8,13 @@
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![MIT](https://img.shields.io/badge/License-MIT-7651B5)](../LICENSE)
 
-MDC Player 是基于 Web 的独立 NiceGUI 视频播放器，支持浏览器直接播放、FFmpeg 重封装、多音轨、文字与 PGS 字幕、章节跳转和自定义控制栏。
+MDC Player 可在 NiceGUI 应用中播放本地视频、切换音轨、显示内嵌字幕（包括 MKV 文件中的 PGS 图形字幕），并通过 FFmpeg 支持重封装和硬件编码。
+
+播放器可独立使用，提供章节跳转和自定义控制栏。浏览器兼容的视频可以直接播放。重封装和转码需要安装 FFmpeg 和 ffprobe。
 
 MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture) 的开源组件。
 
-![](screenshot1.jpg)
+![MDC Player 播放界面中的字幕和音轨切换控件](screenshot1.jpg)
 
 ## 快速开始
 
@@ -23,7 +25,9 @@ python -m pip install .
 python examples/basic.py
 ```
 
-打开[示例页面](http://127.0.0.1:18081)。
+打开[示例页面](http://127.0.0.1:18081)。完整示例见 [basic.py](../examples/basic.py)。
+
+### 在 NiceGUI 中播放本地视频
 
 在 NiceGUI 异步回调中，向 `play()` 传入可信的本地文件路径、Windows UNC 路径、HTTP(S) 或 RTSP 地址。URL 请用字符串。相对路径从工作目录解析，运行服务的账户需有共享目录的读取权限。`ui.run()` 需设置 `storage_secret`。重复调用会复用并返回当前页面的播放器。处理用户输入时，请用 `MDCPlayer(allow_local=check)` 限制文件范围，并单独校验远程地址。
 
@@ -48,6 +52,8 @@ python examples/demo_native_window.py --language zh-Hans
 
 两个示例无需 FFmpeg 即可启动。`examples/test.mkv` 使用 MPEG-4 Part 2 视频，浏览器可能需要转码；回退播放需安装 `ffmpeg` 和 `ffprobe`。示例只供本机单用户使用：服务在探测前将界面输入限制在启动文件所在目录内（该目录不可用时使用工作目录）。不要部署为多人服务。远程地址只能在启动时指定。
 
+[播放格式](#播放格式与兼容性) · [硬件编码](#使用-ffmpeg-进行硬件编码) · [边下边播](#边下边播) · [音轨](#切换音轨与跳转章节) · [字幕](#字幕支持) · [快捷键](#快捷键) · [接入 NiceGUI](#接入-nicegui) · [构建](#构建与排查打包文件) · [验证](#验证) · [常见问题](#常见问题)
+
 ## 播放格式与兼容性
 
 本地 FFmpeg 功能要求 `ffmpeg` 和 `ffprobe` 的 `-protocols` 输出中均包含可寻址的 `fd` 协议。没有这些工具时，浏览器仍可直接播放兼容的文件。
@@ -56,6 +62,10 @@ python examples/demo_native_window.py --language zh-Hans
 | --- | --- | --- |
 | 优先浏览器直接播放（本地文件） | `.mkv`、`.mp4`、`.m4v`、`.webm`、`.mov`、`.avi`、`.ts`、`.m2ts` | 取决于浏览器对容器和编解码器的支持。兼容的文件可在未安装 FFmpeg 时播放。 |
 | 按需重封装为分段 MP4（fMP4） | `.mkv`、`.mp4`、`.m4v`、`.webm`、`.mov`、`.avi`、`.ts`、`.m2ts` | 需要 `ffmpeg` 和 `ffprobe`。FFmpeg 必须能将原视频流封装进 fMP4，浏览器也须支持原视频编码。 |
+
+### 在浏览器中播放 MKV 文件
+
+如果浏览器支持视频编码，却打不开 MKV 容器，FFmpeg 通常可以将原视频流重封装为分片 MP4，无需重新编码视频。
 
 **完整本地文件的播放顺序**
 
@@ -68,9 +78,11 @@ python examples/demo_native_window.py --language zh-Hans
 
 如果已知浏览器存在兼容性问题，播放器可能跳过直接播放。重封装只在必要时转换音频，不会重新编码视频。
 
-如果重封装后仍无法播放，FFmpeg 会实时输出包含 H.264 视频和双声道 AAC 音频的分片 MP4，不保存转码文件。首次请求转码时，服务端才会检测可用的编码器。播放器优先使用 NVIDIA NVENC、Intel QSV、AMD AMF 或 Apple VideoToolbox。硬件编码不可用或失败时，会尝试使用 `libx264`。视频解码仍由 CPU 完成。
+### 使用 FFmpeg 进行硬件编码
 
-实时转码需要安装 `ffmpeg` 和 `ffprobe`，不适用于未完成的下载或远程媒体。每个服务进程最多同时转码一路视频，并计入 `set_remux_limit`。跳到缓冲区外时，播放器会从目标位置重新转码。编码速度不足时，播放 4K 视频仍可能卡顿。
+只有完整的本地文件支持视频转码，每个服务进程最多同时转码一路视频。如果重封装后仍无法播放，FFmpeg 会实时输出包含 H.264 视频和双声道 AAC 音频的分片 MP4，不保存转码文件。首次请求转码时，服务端才会检测可用的编码器。播放器优先使用 NVIDIA NVENC、Intel QSV、AMD AMF 或 Apple VideoToolbox。硬件编码不可用或失败时，会尝试使用 `libx264`。视频解码仍由 CPU 完成。
+
+实时转码需要安装 `ffmpeg` 和 `ffprobe`，不适用于未完成的下载或远程媒体。转码任务计入 `set_remux_limit`。跳到缓冲区外时，播放器会从目标位置重新转码。编码速度不足时，播放 4K 视频仍可能卡顿。
 
 HEVC 支持情况取决于浏览器、操作系统和设备。
 
@@ -97,7 +109,7 @@ https://media.example/video.mp4
 
 可播范围是估算值，不代表下载进度。播放遇到缺口时会等待数据补齐后自动继续。
 
-### 试用音轨切换与章节跳转
+### 切换音轨与跳转章节
 
 重封装时保留单声道或双声道的 AAC-LC 音轨，其他音频格式或声道布局转换为双声道 AAC，视频流直接复制。
 
@@ -107,6 +119,8 @@ https://media.example/video.mp4
 python tests/remux_smoke.py
 python examples/advanced.py
 ```
+
+播放生成的样片时，从第一条音轨切换到第二条，音调会从 440 Hz 升到 880 Hz。再从章节菜单跳到第二章。
 
 ## 字幕支持
 
@@ -118,6 +132,8 @@ python examples/advanced.py
 | 内嵌 PGS | 通过 FFmpeg 从 MKV 提取 PGS，按原有坐标显示位图字幕。 |
 
 播放器会自动选择可用字幕，先尝试外挂，再尝试内嵌轨。同组内优先尝试标记为 `default=True` 的轨道。文字和 PGS 字幕都支持 −600 至 +600 秒的延迟调整，正数表示晚显示。字号可设为 50% 至 200%，仅应用于无样式的文字字幕。
+
+### 显示 MKV 内嵌 PGS 字幕
 
 宿主通过 `open(..., subtitles=...)` 传入已选好的字幕轨。内嵌字幕的 `path` 填当前视频，`stream` 可使用从零开始的字幕相对序号。使用容器绝对流索引时需设置 `absolute_stream=True`。PGS 必须使用绝对流索引，并设置 `format="pgs"`。下例假设素材存在且内嵌字幕索引与示例相符。
 
@@ -260,3 +276,21 @@ python tests/download_smoke.py
 ## 赞助
 
 本项目无需捐助。[订阅 MDC](https://www.mvdc.top) 就是对项目最好的支持。
+
+## 常见问题
+
+### 怎么在 NiceGUI 应用中播放本地视频？
+
+安装 MDC Player 后，在 NiceGUI 的异步回调中把文件路径传给 `play()`。文件须位于服务端，也可以使用服务端能读取的 Windows UNC 路径。见[快速开始](#快速开始)。
+
+### 播放 MKV 文件时能避免重新编码视频吗？
+
+可以，前提是浏览器支持原视频编码。FFmpeg 可以在重封装时直接复制视频流，音频仍可能需要转换。见[播放格式与兼容性](#播放格式与兼容性)。
+
+### 怎么在 NiceGUI 中显示 PGS 字幕？
+
+对于 MKV 内嵌的 PGS 字幕，将视频路径和字幕轨的绝对流索引传给 `PlaybackSubtitle`，并设置 `absolute_stream=True` 和 `format="pgs"`。FFmpeg 会提取图形字幕。见[字幕支持](#字幕支持)。
+
+### 远程视频流支持 GPU 转码吗？
+
+不支持。只有完整的本地文件可以转码，每个服务进程最多同时转码一路视频。视频解码由 CPU 完成。

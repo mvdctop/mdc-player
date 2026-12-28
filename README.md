@@ -1,4 +1,4 @@
-# MDC Player
+# MDC Player – Advanced Python Web Video Player for NiceGUI
 
 **English** · [简体中文](README/README.zh-Hans.md) · [繁體中文](README/README.zh-Hant.md) · [日本語](README/README.ja.md) · [한국어](README/README.ko.md) · [Español](README/README.es.md)
 
@@ -8,11 +8,15 @@
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![MIT](https://img.shields.io/badge/License-MIT-7651B5)](LICENSE)
 
-MDC Player is a standalone local video player for NiceGUI with browser playback, FFmpeg remuxing, selectable audio and subtitles, chapter navigation, and a dedicated playback interface.
+MDC Player plays local videos in a NiceGUI app, switches audio tracks, and
+shows embedded subtitles — including PGS subtitles in MKV files — with
+FFmpeg-powered remuxing and hardware-assisted encoding.
+
+The standalone player includes chapter navigation and dedicated playback controls. Compatible videos play directly in the browser. Install FFmpeg and ffprobe for remuxing and transcoding.
 
 MDC Player is an open-source component of [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture).
 
-![](README/screenshot1.jpg)
+![MDC Player playback interface with subtitle and audio track controls](README/screenshot1.jpg)
 
 ## Quick start
 
@@ -23,7 +27,9 @@ python -m pip install .
 python examples/basic.py
 ```
 
-Open [the demo](http://127.0.0.1:18081).
+Open [the demo](http://127.0.0.1:18081). See [basic.py](examples/basic.py) for the complete example.
+
+### Play Local Videos in NiceGUI
 
 Pass a trusted local file or Windows UNC path to `play()` in an async NiceGUI callback. For a trusted HTTP(S) or RTSP URL, pass a string and opt in for that call with `allow_remote=True`. Relative paths use the working directory. The server account needs read access to UNC shares. Set `storage_secret` in `ui.run()`. Calls reuse and return the player on this page. For user input, use `MDCPlayer(allow_local=check)` and leave remote playback disabled unless you have an explicit destination policy.
 
@@ -48,6 +54,8 @@ python examples/demo_native_window.py --language ja
 
 The demos can start without FFmpeg. `examples/test.mkv` uses MPEG-4 Part 2 video and may require transcoding; install both `ffmpeg` and `ffprobe` for fallback. The demos are for local, single-user use only: they check browser paths against the launch file’s directory (or the working directory if unavailable) before probing. Do not expose them as a shared service. Remote URLs must be supplied at launch.
 
+[Formats](#playback-formats) · [Hardware encoding](#hardware-encoding-with-ffmpeg) · [Downloads](#play-videos-while-downloading) · [Audio tracks](#switch-audio-tracks) · [Subtitles](#subtitle-playback) · [Shortcuts](#keyboard-shortcuts) · [Integration](#nicegui-integration) · [Build](#building-and-checking-packaged-files) · [Verification](#verification) · [FAQ](#faq)
+
 ## Playback formats
 
 For local FFmpeg operations, both `ffmpeg` and `ffprobe` must list the seekable `fd` protocol under `-protocols`. Compatible files can still play directly without either tool.
@@ -56,6 +64,10 @@ For local FFmpeg operations, both `ffmpeg` and `ffprobe` must list the seekable 
 | --- | --- | --- |
 | Browser playback first (local files) | `.mkv`, `.mp4`, `.m4v`, `.webm`, `.mov`, `.avi`, `.ts`, `.m2ts` | The browser must support the container and its codecs. Compatible files play without FFmpeg. |
 | On-demand remuxing to fragmented MP4 (fMP4) | `.mkv`, `.mp4`, `.m4v`, `.webm`, `.mov`, `.avi`, `.ts`, `.m2ts` | Requires `ffmpeg` and `ffprobe`. FFmpeg must be able to copy the video to fMP4, and the browser must decode the original video codec. |
+
+### Play MKV Files in the Browser
+
+If the browser supports the video codec but cannot open the MKV container, FFmpeg can often copy the video into fragmented MP4 without re-encoding it.
 
 **Playback order for complete local files**
 
@@ -68,9 +80,11 @@ For local FFmpeg operations, both `ffmpeg` and `ffprobe` must list the seekable 
 
 The player can skip direct playback for known compatibility issues. Remuxing may convert the audio while preserving the video.
 
-If remuxing fails, FFmpeg streams fragmented MP4 with H.264 video and stereo AAC audio. No converted file is saved. The server checks encoders on demand and tries NVIDIA NVENC, Intel QSV, AMD AMF or Apple VideoToolbox before falling back to `libx264`. Decoding runs on the CPU.
+### Hardware Encoding with FFmpeg
 
-Transcoding requires both `ffmpeg` and `ffprobe`. It is unavailable for partial downloads and remote streams. Each server process allows one video transcode at a time, which counts toward `set_remux_limit`. Seeking outside the buffer restarts encoding. Playback may stall if the encoder cannot keep up with 4K video.
+Only complete local files can be transcoded, one video at a time per server process. If remuxing fails, FFmpeg streams fragmented MP4 with H.264 video and stereo AAC audio. No converted file is saved. The server checks encoders on demand and tries NVIDIA NVENC, Intel QSV, AMD AMF or Apple VideoToolbox before falling back to `libx264`. Decoding runs on the CPU.
+
+Transcoding requires both `ffmpeg` and `ffprobe`. It is unavailable for partial downloads and remote streams. Each transcode counts toward `set_remux_limit`. Seeking outside the buffer restarts encoding. Playback may stall if the encoder cannot keep up with 4K video.
 
 HEVC playback depends on the browser, operating system, and device.
 
@@ -88,7 +102,7 @@ Use `await player.open("camera.strm")`. The first nonblank, non-comment line in 
 https://media.example/video.mp4
 ```
 
-### Play While Downloading
+### Play Videos While Downloading
 
 Open the partially downloaded file as you would any local video. Keep its temporary suffix. Playback during downloads requires FFmpeg and ffprobe.
 
@@ -96,7 +110,7 @@ The player recognizes `.part`, `.crdownload`, `.downloading`, `.!qB` and `.td`. 
 
 The playable range is an estimate, not a download percentage. Playback resumes when missing data arrives.
 
-### Try audio tracks and chapters
+### Switch Audio Tracks
 
 When remuxing, mono or stereo AAC-LC audio is copied, while other audio formats or channel layouts are converted to stereo AAC.
 
@@ -106,6 +120,8 @@ Stop the basic demo. Make sure `ffmpeg` and `ffprobe` are on `PATH`. Run the fol
 python tests/remux_smoke.py
 python examples/advanced.py
 ```
+
+In the generated sample, switch from the first audio track to the second. The tone rises from 440 Hz to 880 Hz. Use the chapter menu to jump to the second chapter.
 
 ## Subtitle playback
 
@@ -117,6 +133,8 @@ python examples/advanced.py
 | Embedded PGS | FFmpeg extracts PGS from MKV. The player displays bitmap subtitles at their original positions. |
 
 The first available subtitle is selected automatically, with external files tried before embedded tracks. Within each group, `default=True` entries take priority. Adjust the delay from −600 to +600 seconds for text or PGS. Positive values delay the subtitle. The font-size adjustment (50–200%) applies to unstyled text.
+
+### Display Embedded PGS Subtitles
 
 Pass the host-selected tracks in `open(..., subtitles=...)`. For an embedded track, use the video file as `path`. Use the zero-based subtitle-relative `stream` number, or set `absolute_stream=True` for an absolute container stream index. PGS requires the absolute index and `format="pgs"`. The following example assumes that the sample files exist and that the embedded tracks have the illustrated indices.
 
@@ -261,3 +279,29 @@ python tests/download_smoke.py
 ## Sponsorship
 
 This project does not need donations. The best way to support it is to [subscribe to MDC](https://www.mvdc.top).
+
+## FAQ
+
+### How do I play a local video in a NiceGUI app?
+
+Install MDC Player and pass the file's path to `play()` inside an async
+NiceGUI callback. The file must live on the server (or be a Windows UNC
+path). See [Quick start](README.md#quick-start).
+
+### Can I play an MKV file without re-encoding the video?
+
+Yes, if the browser supports the video codec. FFmpeg can remux the file
+while copying the video stream. The audio may still need conversion.
+See [Playback formats](README.md#playback-formats).
+
+### How do I display PGS subtitles in NiceGUI?
+
+For an embedded PGS track in an MKV file, pass the video's path and the
+track's absolute stream index to `PlaybackSubtitle`. Set
+`absolute_stream=True` and `format="pgs"`. FFmpeg extracts the bitmap
+subtitles. See [Subtitle playback](README.md#subtitle-playback).
+
+### Does GPU transcoding work for remote streams?
+
+No. Video transcoding is available for complete local files only. Each
+server process can transcode one video at a time. Decoding runs on the CPU.

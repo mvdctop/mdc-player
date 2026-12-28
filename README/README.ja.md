@@ -1,4 +1,6 @@
-# MDC Player
+# MDC Player – NiceGUI 向けの高機能な Python 製 Web 動画プレーヤー
+
+> このページの内容は[英語版](../README.md)より古い場合があります。
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md)
 
