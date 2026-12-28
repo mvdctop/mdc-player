@@ -223,6 +223,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Local editing scripts and internal migration notes
+# Local editing scripts and internal development docs
 /examples/*_tmp.py
-/docs/HANDOFF.md
+/docs/
