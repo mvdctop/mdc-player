@@ -360,6 +360,63 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     delay.parentElement.hidden = !subtitleLabels.length;
     let retime = () => {}, cycleSubtitle = () => {}, resetBitmap = () => {}, syncText = () => {};
     let switchingSource = false;
+    let stopTranscodeFeed;
+    const webKit = navigator.vendor === 'Apple Computer, Inc.';
+    const transcodeURL = (url, hasAudio) => {
+        const type = 'video/mp4; codecs="avc1.640028' + (hasAudio ? ', mp4a.40.2' : '') + '"';
+        if (!webKit || !window.MediaSource?.isTypeSupported(type)) return url;
+
+        // WebKit requires a byte-range response for native video URLs. Feed the
+        // live H.264 fragments to its media decoder through a SourceBuffer.
+        const media = new MediaSource();
+        const objectURL = URL.createObjectURL(media);
+        const controller = new AbortController();
+        const {signal} = controller;
+        stopTranscodeFeed = () => {
+            controller.abort();
+            URL.revokeObjectURL(objectURL);
+            stopTranscodeFeed = undefined;
+        };
+        media.addEventListener('sourceopen', async () => {
+            try {
+                const buffer = media.addSourceBuffer(type);
+                const response = await fetch(url, {signal});
+                if (!response.ok || !response.body) throw new Error('Transcode stream unavailable');
+                const reader = response.body.getReader();
+                const updateBuffer = operation => new Promise(resolve => {
+                    buffer.onupdateend = resolve;
+                    operation();
+                });
+                signal.addEventListener('abort', () => buffer.onupdateend?.(), {once: true});
+                while (!signal.aborted) {
+                    const ranges = buffer.buffered;
+                    if (ranges.length && ranges.end(ranges.length - 1) > video.currentTime + 12) {
+                        await new Promise(resolve => setTimeout(resolve, 250));
+                        continue;
+                    }
+                    if (ranges.length && ranges.start(0) < video.currentTime - 20) {
+                        await updateBuffer(() => buffer.remove(0, video.currentTime - 15));
+                        if (signal.aborted) return;
+                    }
+                    const {done, value} = await reader.read();
+                    if (signal.aborted) return;
+                    if (done) {
+                        if (!buffer.buffered.length) throw new Error('Transcode stream contained no playable fragments');
+                        media.endOfStream();
+                        return;
+                    }
+                    await updateBuffer(() => buffer.appendBuffer(value));
+                }
+            } catch {
+                if (signal.aborted) return;
+                stopTranscodeFeed();
+                if (queuedJump === null && !locating && root.isConnected) {
+                    recoverPlayback({code: 4, when: position(), resume: wantsPlayback() || !video.readyState});
+                }
+            }
+        }, {once: true, signal});
+        return objectURL;
+    };
     delay.oninput = () => { if (delay.validity.valid) retime(); };
     const switchSource = (value, when, playAfter, origin = when, inputStart = when, transcode = '') => {
         loadedRevision = download.revision;
@@ -384,7 +441,9 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         video.defaultPlaybackRate = video.playbackRate;
         const params = new URLSearchParams({audio: chosen, start: inputStart});
         if (encoding) params.set('mode', encoding);
-        video.src = copying ? original + '?' + params : original;
+        stopTranscodeFeed?.();
+        const url = copying ? original + '?' + params : original;
+        video.src = encoding ? transcodeURL(url, chosen >= 0) : url;
         video.load();
         report('');
         describeVideo();
@@ -614,6 +673,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         if (!code || code === 1 || stopped || !root.isConnected) return;
         // A direct error delivered while a selected remux is queued belongs to the old source.
         if (queuedJump !== null || locating) return;
+        stopTranscodeFeed?.();
         if (!download.active && labels.localWatch && !download.complete) void observe();
         // Native decoders read ahead. A decode error at the first missing
         // sample must wait for more bytes instead of retrying the same gap.
@@ -1723,6 +1783,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         cancelSeek();
         clearSubtitle();
         clearTimeout(checkTimer);
+        stopTranscodeFeed?.();
         events.abort();
         statsLayout.disconnect();
         observer.disconnect();
