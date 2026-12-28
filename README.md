@@ -43,7 +43,7 @@ python examples/demo_web.py --language ja
 python examples/demo_native_window.py --language ja
 ```
 
-The demos can start without FFmpeg. `examples/test.mkv` uses MPEG-4 Part 2 video and may require transcoding; install both `ffmpeg` and `ffprobe` for fallback. The demos are for local, single-user use only: they probe the path entered in the browser and authorize its parent directory. Do not expose them as a shared service. Remote URLs must be supplied at launch.
+The demos can start without FFmpeg. `examples/test.mkv` uses MPEG-4 Part 2 video and may require transcoding; install both `ffmpeg` and `ffprobe` for fallback. The demos are for local, single-user use only: they check browser paths against the launch file’s directory (or the working directory if unavailable) before probing. Do not expose them as a shared service. Remote URLs must be supplied at launch.
 
 ## Playback formats
 
@@ -159,7 +159,7 @@ Transfer rate (MB/s) measures data sent by the server. Direct remote playback by
 
 ## NiceGUI integration
 
-Create one player per page. Use `roots=["D:/Movies", "E:/TV"]` to authorize multiple directories. The default is the working directory. The player resolves and deduplicates roots in order and searches them in that order for relative paths. Videos and external subtitles can use different roots. Links that resolve outside the authorized roots are rejected. To specify tool paths, use `MDCPlayer(ffmpeg=..., ffprobe=...)`, or use `find_ffmpeg_tools()` for PATH/Windows winget discovery.
+Create one player per page. Use `roots=["D:/Movies", "E:/TV"]` to authorize multiple directories. By default, `MDCPlayer()` trusts explicit local video and subtitle paths (including Windows UNC), not their parent directories. Relative paths start at the working directory. For browser input, configure fixed roots; `roots=["."]` restores the previous restriction. Local `.strm` targets require explicit roots. Remote URLs still require `allow_remote`. The player resolves and deduplicates roots in order and searches them in that order for relative paths. Videos and external subtitles can use different roots. Links that resolve outside the authorized roots are rejected. To specify tool paths, use `MDCPlayer(ffmpeg=..., ffprobe=...)`, or use `find_ffmpeg_tools()` for PATH/Windows winget discovery.
 
 **Migration: replace** `MDCPlayer(path)` or `MDCPlayer(root=path)` with `MDCPlayer(roots=[path])`.
 
@@ -195,7 +195,7 @@ ui.run(
 - **Episode navigation.** Set `previous` and `following` on `open()` to zero-argument callbacks. They can be synchronous or asynchronous. The player shows the controls for the supplied callbacks only.
 - **Labels, preferences, and fullscreen.** Choose `language="en"` (default), `"zh-Hans"`, `"zh-Hant"`, `"ja"`, `"ko"` or `"es"`. Override individual labels with `translate(key)`. Missing translations use the selected language. Pass `subtitle_font_scale` to restore the initial text size and `on_subtitle_font_scale(percent)` to save changes. The player uses browser fullscreen by default. A host with a native window can pass `on_fullscreen(enabled)` to manage its fullscreen state. `player.set_language("ja")` changes the language for the next `open()` call and preserves custom translations.
 
-Relative paths use the first matching file in root order. Paths containing `..` are accepted only if the resolved file stays inside an authorized root. Each `.strm` is limited to 64 KiB and chains to eight files. Cycles are rejected. Use `await player.set_roots(paths)` for network shares. Assigning `player.roots` validates synchronously. Losing access to a video or pointer closes playback. Revoked subtitles are removed until the next open.
+With explicit roots, relative paths use the first matching file in root order. Paths containing `..` are accepted only if the resolved file stays inside an authorized root. Each `.strm` is limited to 64 KiB and chains to eight files. Cycles are rejected. Use `await player.set_roots(paths)` for network shares. Assigning `player.roots` validates synchronously. Losing access to a video or pointer closes playback. Revoked subtitles are removed until the next open.
 
 `MDCPlayer(allow_remote=check)` calls a synchronous or async function with the initial HTTP(S) or RTSP URL, including targets from pointers. Return `True` to allow it. Without a callback, remote playback is disabled. Restrict outbound access separately for redirects and nested resources. HTTP(S) probe results expire after 60 seconds. RTSP results are session-local.
 

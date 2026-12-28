@@ -43,7 +43,7 @@ python examples/demo_web.py --language ja
 python examples/demo_native_window.py --language ja
 ```
 
-デモは FFmpeg がなくても起動できます。`examples/test.mkv` の変換が必要な場合は `ffmpeg` と `ffprobe` をインストールしてください。デモは単一ユーザーのローカル利用専用です。入力されたパスを調べて、その親フォルダーを許可するため、共有サービスとして公開しないでください。リモート URL は起動時に指定します。
+デモは FFmpeg がなくても起動できます。`examples/test.mkv` の変換が必要な場合は `ffmpeg` と `ffprobe` をインストールしてください。デモは単一ユーザーのローカル利用専用です。検査前に起動ファイルのディレクトリ（利用できない場合は作業ディレクトリ）に入力を制限します。共有サービスとして公開しないでください。リモート URL は起動時に指定します。
 
 ## 再生形式と対応条件
 
@@ -152,7 +152,7 @@ async def play_demo(player):
 
 ## NiceGUI への組み込み
 
-ページごとにプレーヤーを 1 つ作成します。メディアのルートは既定で作業ディレクトリです。ツールのパスは `MDCPlayer(ffmpeg=..., ffprobe=...)` で指定できます。
+ページごとにプレーヤーを 1 つ作成します。`MDCPlayer()` は既定で明示した動画と字幕のみを信頼します。相対パスは作業ディレクトリ基準です。ブラウザー入力には固定ルートを設定してください。`roots=["."]` で従来の制限に戻せます。`.strm` のローカル参照にはルート指定、リモート URL には `allow_remote` が必要です。ツールのパスは `MDCPlayer(ffmpeg=..., ffprobe=...)` で指定できます。
 
 **移行方法：** `MDCPlayer(path)` または `MDCPlayer(root=path)` → `MDCPlayer(roots=[path])`.
 

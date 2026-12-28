@@ -43,7 +43,7 @@ python examples/demo_web.py --language zh-Hans
 python examples/demo_native_window.py --language zh-Hans
 ```
 
-两个示例无需 FFmpeg 即可启动。`examples/test.mkv` 使用 MPEG-4 Part 2 视频，浏览器可能需要转码；回退播放需安装 `ffmpeg` 和 `ffprobe`。示例只供本机单用户使用：服务会探测界面输入的本地路径，并授权其父目录。不要部署为多人服务。远程地址只能在启动时指定。
+两个示例无需 FFmpeg 即可启动。`examples/test.mkv` 使用 MPEG-4 Part 2 视频，浏览器可能需要转码；回退播放需安装 `ffmpeg` 和 `ffprobe`。示例只供本机单用户使用：服务在探测前将界面输入限制在启动文件所在目录内（该目录不可用时使用工作目录）。不要部署为多人服务。远程地址只能在启动时指定。
 
 ## 播放格式与兼容性
 
@@ -161,7 +161,7 @@ async def play_demo(player):
 
 ## 接入 NiceGUI
 
-每个页面创建一个播放器实例。使用 `roots=[...]` 指定一个或多个媒体根目录。可通过 `MDCPlayer(ffmpeg=..., ffprobe=...)`
+每个页面创建一个播放器实例。默认情况下，`MDCPlayer()` 直接接受可信 Python 代码指定的视频和字幕路径（包括 Windows UNC），相对路径从工作目录解析。每次只授权指定文件，不授权整个父目录。浏览器输入必须先用固定的 `roots=[...]` 限制范围；`roots=["."]` 可恢复原来的工作目录限制。`.strm` 指向本地文件时必须显式配置根目录，远程地址仍需 `allow_remote` 放行。可通过 `MDCPlayer(ffmpeg=..., ffprobe=...)`
 指定工具路径，也可用 `find_ffmpeg_tools()` 自动发现。
 
 **旧版迁移：** `MDCPlayer(path)` 或 `MDCPlayer(root=path)` 改为 `MDCPlayer(roots=[path])`.
@@ -199,11 +199,11 @@ HTTP(S) 和 RTSP 内容仍按远程播放逻辑处理。
 
 ### 宿主配置
 
-- **媒体与会话范围。** 使用私密的 `storage_secret` 为浏览器会话签名。只向播放器提供 `roots` 下已授权的本地文件，同一浏览器会话内的标签页可共享有效媒体地址。切换文件或关闭播放器后，旧媒体和 PGS 地址失效。用 `PlayerAwareGZipMiddleware` 避免对播放器输出的媒体流执行 GZip 压缩。
+- **媒体与会话范围。** 使用私密的 `storage_secret` 为浏览器会话签名。处理不可信路径时，仅允许访问固定 `roots` 下的文件，同一浏览器会话内的标签页可共享有效媒体地址。切换文件或关闭播放器后，旧媒体和 PGS 地址失效。用 `PlayerAwareGZipMiddleware` 避免对播放器输出的媒体流执行 GZip 压缩。
 - **相邻集。** 在 `open()` 中传入无参数的 `previous` 和 `following` 回调，支持同步或异步函数。播放器仅显示已配置回调的入口。
 - **文案、偏好与全屏。** 传入 `language="en"`、`"zh-Hans"`、`"zh-Hant"`、`"ja"`、`"ko"` 或 `"es"`，即可使用内置的英语、简体中文、繁体中文、日语、韩语或西班牙语文案。`translate(key)` 仍可用于覆盖单个文案，并以所选语言作为回退。用 `subtitle_font_scale` 恢复初始字号，用 `on_subtitle_font_scale(percent)` 保存调整。默认使用浏览器全屏，原生窗口宿主可以通过 `on_fullscreen(enabled)` 管理窗口全屏。 调用 `player.set_language("zh-Hans")` 后，下次 `open()` 会使用简体中文，并保留自定义翻译。
 
-相对路径按根目录顺序查找首个匹配文件。含 `..` 的路径仅在解析后仍属于授权目录时有效。每个 `.strm` 最多 64 KiB，最多串联 8 个文件，拒绝循环引用。网络共享建议用 `await player.set_roots(paths)`，直接给 `player.roots` 赋值会同步校验目录。视频或任一指针文件失去授权时关闭播放。失去授权的字幕会被移除，重新授权后需重新打开视频才能加载。
+显式配置 `roots` 后，相对路径按根目录顺序查找首个匹配文件。含 `..` 的路径仅在解析后仍属于授权目录时有效。每个 `.strm` 最多 64 KiB，最多串联 8 个文件，拒绝循环引用。网络共享建议用 `await player.set_roots(paths)`，直接给 `player.roots` 赋值会同步校验目录。视频或任一指针文件失去授权时关闭播放。失去授权的字幕会被移除，重新授权后需重新打开视频才能加载。
 
 `MDCPlayer(allow_remote=check)` 接受同步或异步函数，参数是初始 HTTP(S) 或 RTSP 地址，包括从指针文件解析出的地址。只有返回 `True` 才放行。省略回调时默认拒绝远程播放。重定向和嵌套资源仍需宿主单独限制出站访问。HTTP(S) 探测结果缓存 60 秒，RTSP 不跨会话缓存。
 

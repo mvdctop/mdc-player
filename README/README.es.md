@@ -43,7 +43,7 @@ python examples/demo_web.py --language es
 python examples/demo_native_window.py --language es
 ```
 
-Las demos arrancan sin FFmpeg. Las funciones locales de FFmpeg requieren que tanto `ffmpeg` como `ffprobe` incluyan `fd` en la salida de `-protocols`. Si `examples/test.mkv` requiere transcodificación, instala `ffmpeg` y `ffprobe`. Las demos son para uso local individual: el servidor examina la ruta introducida y autoriza su carpeta padre. No las expongas como servicio compartido. Indica la URL remota al arrancar.
+Las demos arrancan sin FFmpeg. Las funciones locales de FFmpeg requieren que tanto `ffmpeg` como `ffprobe` incluyan `fd` en la salida de `-protocols`. Si `examples/test.mkv` requiere transcodificación, instala `ffmpeg` y `ffprobe`. Las demos son para uso local individual: antes del análisis se limita la ruta a la carpeta del archivo inicial o, si no está disponible, al directorio de trabajo. No las expongas como servicio compartido. Indica la URL remota al arrancar.
 
 ## Formatos y compatibilidad
 
@@ -150,7 +150,7 @@ La tasa de transferencia (MB/s) mide los datos enviados por el servidor y excluy
 
 ## Integración con NiceGUI
 
-Crea un reproductor por página. La raíz multimedia predeterminada es el directorio de trabajo. Puedes indicar las rutas de los ejecutables con `MDCPlayer(ffmpeg=..., ffprobe=...)`.
+Crea un reproductor por página. Por defecto, `MDCPlayer()` confía solo en los vídeos y subtítulos indicados. Las rutas relativas parten del directorio de trabajo. Para entradas del navegador, fija las raíces; `roots=["."]` restaura el límite anterior. Los destinos locales de `.strm` requieren raíces explícitas y las URL remotas requieren `allow_remote`. Puedes indicar las rutas de los ejecutables con `MDCPlayer(ffmpeg=..., ffprobe=...)`.
 
 **Migración: sustituye** `MDCPlayer(path)` o `MDCPlayer(root=path)` por `MDCPlayer(roots=[path])`.
 

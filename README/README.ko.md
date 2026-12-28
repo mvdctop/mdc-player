@@ -43,7 +43,7 @@ python examples/demo_web.py --language ko
 python examples/demo_native_window.py --language ko
 ```
 
-두 데모는 FFmpeg 없이도 시작됩니다. `examples/test.mkv`를 변환해야 하면 `ffmpeg`와 `ffprobe`를 설치하세요. 데모는 로컬에서 혼자 사용하세요. 입력한 경로를 서버가 검사하고 상위 폴더를 허용하므로 공동 서비스로 공개하면 안 됩니다. 원격 URL은 시작할 때 지정해야 합니다.
+두 데모는 FFmpeg 없이도 시작됩니다. `examples/test.mkv`를 변환해야 하면 `ffmpeg`와 `ffprobe`를 설치하세요. 데모는 로컬에서 혼자 사용하세요. 검사 전에 시작 파일의 폴더(없으면 작업 디렉터리)로 입력을 제한합니다. 공동 서비스로 공개하면 안 됩니다. 원격 URL은 시작할 때 지정해야 합니다.
 
 ## 재생 형식과 호환성
 
@@ -152,7 +152,7 @@ async def play_demo(player):
 
 ## NiceGUI 연동
 
-페이지마다 플레이어를 하나씩 만드세요. 기본 미디어 루트는 현재 작업 디렉터리입니다. `MDCPlayer(ffmpeg=..., ffprobe=...)`로 실행 파일 경로를 지정할 수 있습니다.
+페이지마다 플레이어를 하나씩 만드세요. `MDCPlayer()`는 기본적으로 지정한 영상과 자막 파일만 신뢰합니다. 상대 경로는 작업 디렉터리를 기준으로 합니다. 브라우저 입력에는 고정 루트를 설정하세요. `roots=["."]`로 기존 제한을 복원합니다. `.strm`의 로컬 대상에는 명시적 루트가, 원격 URL에는 `allow_remote`가 필요합니다. `MDCPlayer(ffmpeg=..., ffprobe=...)`로 실행 파일 경로를 지정할 수 있습니다.
 
 **마이그레이션:** `MDCPlayer(path)` 또는 `MDCPlayer(root=path)` → `MDCPlayer(roots=[path])`.
 

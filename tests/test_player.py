@@ -51,7 +51,7 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(f'(...["{root.html_id}",', send.call_args.args[0])
             self.assertIs(await play(movie), player)
             self.assertTrue(first.is_deleted)
-            self.assertEqual(player.roots, (other,))
+            self.assertEqual(player.roots, ())
             self.assertEqual(player._dialog.routes.streams.path, movie)
             self.assertNotIn("影片", send.call_args.args[0])
             for url in ("http://media.example/movie.mp4?token=secret",
@@ -70,7 +70,7 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
                       patch.object(Path, "is_file", return_value=True),
                       patch("mdc_player.player.initial_state", return_value=(((1, 2), 0, 0), False))):
                     self.assertIs(await play(str(unc)), player)
-                    self.assertEqual(player.roots, (unc.parent,))
+                    self.assertEqual(player.roots, ())
                     self.assertEqual(player._dialog.routes.streams.path, unc)
             self.assertIs(await play(movie), player)
             with self.assertRaisesRegex(ValueError, "Remote media denied"):
@@ -229,7 +229,7 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
     def test_constructor_defaults_and_validates_roots(self):
         with patch.object(type(app.storage), "browser", {"id": "test"}), self.assertRaises(ValueError):
             MDCPlayer(roots=[])
-        self.assertEqual(signature(MDCPlayer).parameters["roots"].default, (".",))
+        self.assertEqual(signature(MDCPlayer).parameters["roots"].default, None)
         self.assertEqual(_normalise_roots([self.root, self.root]), (self.root,))
 
     @page_context
@@ -265,10 +265,40 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
 
     def make_player(self, **kwargs):
         with patch.object(type(app.storage), "browser", {"id": "test"}):
-            player = MDCPlayer(roots=[self.root], **kwargs)
+            player = MDCPlayer(roots=kwargs.pop("roots", [self.root]), **kwargs)
         self.addCleanup(ui.context.client.disconnect_handlers.remove, player.close)
         self.addAsyncCleanup(player.close)
         return player
+
+    @page_context
+    @patch.object(ui, "run_javascript")
+    async def test_trusted_files_without_directory_grants(self, _send):
+        from contextlib import chdir
+
+        player = self.make_player(roots=None)
+        movie = self.root / "demo.mp4"
+        sidecar = self.root / "demo.srt"
+        sidecar.touch()
+        neighbor = self.root / "other.mp4"
+        neighbor.touch()
+        await player.open(movie, subtitles=[PlaybackSubtitle(sidecar, "Text")])
+        routes = player._dialog.routes
+        self.assertTrue(routes._contains(movie))
+        self.assertTrue(routes._contains(sidecar))
+        self.assertFalse(routes._contains(neighbor))
+        with chdir(self.root):
+            await player.open(movie.name)
+        self.assertFalse(player._dialog.routes._contains(sidecar))
+        pointer = self.root / "local.strm"
+        pointer.write_text(str(movie), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "explicit media roots"):
+            await player.open(pointer)
+        restricted = self.root / "restricted"
+        restricted.mkdir()
+        await player.set_roots([restricted])
+        self.assertIsNone(player._dialog)
+        with self.assertRaises(ValueError):
+            await player.open(movie)
 
     @page_context
     @patch.object(ui, "run_javascript")

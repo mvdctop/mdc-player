@@ -43,7 +43,7 @@ python examples/demo_web.py --language zh-Hant
 python examples/demo_native_window.py --language zh-Hant
 ```
 
-兩個範例都可在沒有 FFmpeg 時啟動。`examples/test.mkv` 可能需要轉碼；請安裝 `ffmpeg` 和 `ffprobe`。範例僅供本機單人使用：伺服器會探測輸入的路徑並授權其上層目錄。請勿作為多人服務部署，遠端網址須在啟動時指定。
+兩個範例都可在沒有 FFmpeg 時啟動。`examples/test.mkv` 可能需要轉碼；請安裝 `ffmpeg` 和 `ffprobe`。範例僅供本機單人使用：探測前會將輸入限制在啟動檔案所在目錄（無法使用時改用工作目錄）。請勿作為多人服務部署，遠端網址須在啟動時指定。
 
 ## 播放格式與相容性
 
@@ -152,7 +152,7 @@ async def play_demo(player):
 
 ## 整合 NiceGUI
 
-每個頁面各建立一個播放器。媒體根目錄預設為目前的工作目錄。可透過 `MDCPlayer(ffmpeg=..., ffprobe=...)` 指定工具路徑。
+每個頁面各建立一個播放器。`MDCPlayer()` 預設信任明確指定的影片與字幕，不授權上層目錄。相對路徑以工作目錄為準。瀏覽器輸入請設定固定根目錄；`roots=["."]` 可恢復舊限制。`.strm` 的本機目標必須設定根目錄，遠端網址仍需 `allow_remote`。可透過 `MDCPlayer(ffmpeg=..., ffprobe=...)` 指定工具路徑。
 
 **舊版遷移：** `MDCPlayer(path)` 或 `MDCPlayer(root=path)` 改為 `MDCPlayer(roots=[path])`.
 

@@ -72,7 +72,9 @@ def demo_page(movie: str, language: str) -> None:
     ffmpeg = find_tool("ffmpeg") or "ffmpeg"
     ffprobe = find_tool("ffprobe") or "ffprobe"
     launch_url = movie if "://" in movie else None
-    player = MDCPlayer(roots=[Path.cwd()], ffmpeg=ffmpeg, ffprobe=ffprobe, language=language,
+    launch_path = Path(movie).expanduser().absolute() if movie and not launch_url else None
+    root = launch_path.parent if launch_path and launch_path.parent.is_dir() else Path.cwd()
+    player = MDCPlayer(roots=[root], ffmpeg=ffmpeg, ffprobe=ffprobe, language=language,
                        allow_remote=lambda url: url == launch_url)
     # Keep the entire URL server-side, including signed paths and query strings.
     launch_label = "▶ RTSP" if movie.lower().startswith("rtsp://") else "▶ HTTP(S)"
@@ -87,8 +89,11 @@ def demo_page(movie: str, language: str) -> None:
         await player.close()
 
     def inspect_media(raw):
-        path = Path(raw).expanduser().resolve()
-        if not path.is_file():
+        try:
+            candidate = launch_path if launch_path and raw == movie else Path(raw)
+            base, relative = player.to_relative_media_path(candidate)
+            path = base / relative
+        except (ValueError, OSError, RuntimeError):
             return None
         return (path, probe_playback_track_counts(path, ffprobe=ffprobe),
                 probe_playback_subtitle_streams(path, ffprobe=ffprobe) or [])
@@ -140,13 +145,10 @@ def demo_page(movie: str, language: str) -> None:
                 refresh()
                 return
             source_path, counts, subtitle_streams = result
-            await player.set_roots([source_path.parent])
-            if attempt != generation:
-                return
-            source = source_path.name
+            source = source_path
             subtitles = tuple(
                 PlaybackSubtitle(
-                    source_path.name,
+                    source_path,
                     _subtitle_label(stream),
                     stream=int(stream["index"]),
                     absolute_stream=True,

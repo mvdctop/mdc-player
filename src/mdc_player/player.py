@@ -116,6 +116,18 @@ def _resolve_from_roots(roots: tuple[Path, ...], source: str | Path, suffixes) -
     raise ValueError("Expected a supported local file inside the media directories")
 
 
+def _resolve_file(roots, source, suffixes):
+    if roots:
+        return _resolve_from_roots(roots, source, suffixes)
+    try:
+        path = Path(source).resolve(strict=True)
+        if path.is_file() and (path.suffix.lower() in suffixes or "".join(path.suffixes[-2:]).lower() in suffixes):
+            return path
+    except (OSError, RuntimeError, ValueError) as error:
+        raise ValueError("Unable to resolve local file") from error
+    raise ValueError("Expected a supported local file")
+
+
 def _resolve_source(root, source):
     return _resolve_media(_normalise_roots(root), source)
 
@@ -123,7 +135,9 @@ def _resolve_source(root, source):
 def _resolve_media(roots, source, identities=None):
     pointers = []
     while isinstance(source, Path) or "://" not in source:
-        path = _resolve_from_roots(roots, source, _MEDIA_TYPES | {".strm"})
+        if pointers and not roots:
+            raise ValueError("Local .strm targets require explicit media roots")
+        path = _resolve_file(roots, source, _MEDIA_TYPES | {".strm"})
         suffix = media_suffix(path)
         if suffix != ".strm":
             # Let the browser try any supported local container before remuxing.
@@ -174,7 +188,7 @@ def _subtitle_track(root: Path | Sequence[str | Path], media, track):
 def _prepare_track(roots, media, track):
     if not isinstance(track, PlaybackSubtitle):
         raise TypeError("Expected a PlaybackSubtitle")
-    path = _resolve_from_roots(roots, track.path, SUBTITLE_EXTENSIONS)
+    path = _resolve_file(roots, track.path, SUBTITLE_EXTENSIONS)
     suffix = path.suffix.lower()
     stream = track.stream
     if suffix in {".ass", ".ssa"} and stream is None:
@@ -220,14 +234,14 @@ def _optional_tools():
 
 
 class MDCPlayer:
-    """Create once per NiceGUI page. Relative paths use the configured media roots."""
+    """Create once per NiceGUI page. Trust explicit files by default; set roots for untrusted paths."""
 
-    def __init__(self, *, roots: Sequence[str | Path] = (".",),
+    def __init__(self, *, roots: Sequence[str | Path] | None = None,
                  ffmpeg=None, ffprobe=None, translate=None, language="en",
                  subtitle_font_scale=100, on_subtitle_font_scale=None, on_fullscreen=None, allow_remote=None):
         self._roots_revision = 0
         self._allow_remote = allow_remote
-        self._roots = _normalise_roots(roots)
+        self._roots = () if roots is None else _normalise_roots(roots)
         if ffmpeg is None or ffprobe is None:
             detected_ffmpeg, detected_ffprobe = _optional_tools()
             ffmpeg = detected_ffmpeg if ffmpeg is None else ffmpeg
@@ -256,7 +270,7 @@ class MDCPlayer:
 
     @property
     def roots(self) -> tuple[Path, ...]:
-        """Return the normalized media roots used for path resolution."""
+        """Return configured directories, or () for trusted single-file access."""
         return self._roots
 
     @roots.setter
@@ -412,8 +426,16 @@ class MDCPlayer:
             monitor = Availability.acquire(media.input, initial) if initial else None
             streams.monitor = monitor
             streams.identities = identities
+            granted = frozenset(identities)
+
+            def contains(path):
+                if self.roots:
+                    return self._contains(path)
+                # Availability follows a completed download only after verifying its identity.
+                return path in granted or (monitor is not None and not monitor.invalid and path == monitor.path)
+
             routes = dialog.routes = MediaRoutes(streams, tracks, pointers=media.pointers, direct=media.direct,
-                                                 owner=self._owner, contains=self._contains)
+                                                 owner=self._owner, contains=contains)
             routes.register(app.add_route, app.remove_route)
             dialog.on("hide", dismiss)
             with dialog, ui.card().classes(
@@ -469,14 +491,9 @@ async def play(path: str | Path, *, allow_remote: bool = False) -> MDCPlayer:
         if allow_remote is not True:
             raise ValueError("Remote media denied")
         video = _remote_url(path)
-        roots = (Path.cwd(),)
     else:
-        video = await asyncio.to_thread(Path(path).resolve, strict=True)
-        if media_suffix(video) not in DEMUXERS or not await asyncio.to_thread(video.is_file):
-            raise ValueError("Expected a supported local video file")
-        roots = (video.parent,)
+        video = path
 
-    roots = await asyncio.to_thread(_normalise_roots, roots)
     player = storage.get("mdc_player.quick_player")
     if player is None:
         tools = await asyncio.to_thread(_optional_tools)
@@ -487,6 +504,5 @@ async def play(path: str | Path, *, allow_remote: bool = False) -> MDCPlayer:
     if (ticket != storage["mdc_player.pending"]
             or (previous is not None and generation != previous._generation)):
         return player
-    player._apply_roots(roots)
     await player._open(video, remote_policy=lambda url: allow_remote is True and url == video)
     return player
