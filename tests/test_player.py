@@ -46,6 +46,9 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(ui.context.client.disconnect_handlers.remove, player.close)
             self.addAsyncCleanup(player.close)
             first = player._dialog
+            root = next(element for element in client.elements.values() if isinstance(element, ui.card))
+            self.assertEqual(first.player_id, root.html_id)
+            self.assertIn(f'(...["{root.html_id}",', send.call_args.args[0])
             self.assertIs(await play(movie), player)
             self.assertTrue(first.is_deleted)
             self.assertEqual(player.roots, (other,))

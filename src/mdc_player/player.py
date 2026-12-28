@@ -325,7 +325,7 @@ class MDCPlayer:
             if not dialog.is_deleted:
                 if hasattr(dialog, "player_id") and self._client.has_socket_connection:
                     self._client.run_javascript(
-                        f'document.getElementById("c{dialog.player_id}")?.dispatchEvent(new Event("mdcplayerclose"));'
+                        f'document.getElementById("{dialog.player_id}")?.dispatchEvent(new Event("mdcplayerclose"));'
                     )
                 dialog.delete()
             self._cleanup = asyncio.create_task(self._dispose(dialog))
@@ -375,7 +375,7 @@ class MDCPlayer:
 
         def dispatch(event, detail):
             self._client.run_javascript(
-                f'document.getElementById("c{root.id}")?.dispatchEvent('
+                f'document.getElementById("{root.html_id}")?.dispatchEvent('
                 f'new CustomEvent({json.dumps(event)}, {{detail: {json.dumps(detail)}}}));'
             )
 
@@ -428,7 +428,7 @@ class MDCPlayer:
                         f'flat color=white aria-label="{self._labels["close"]}"'
                     ).tooltip(self._labels["close"])
                     ui.label(title).classes("flex-1 min-w-0 truncate text-left text-base font-semibold")
-            dialog.player_id = root.id
+            dialog.player_id = root.html_id
             bind_episode("mdcprevious", previous)
             bind_episode("mdcnext", following)
             if self._fullscreen is not None:
@@ -446,7 +446,7 @@ class MDCPlayer:
                           subtitleScale=self._subtitle_scale, subtitleScaleMin=_MIN_SCALE, subtitleScaleMax=_MAX_SCALE,
                           subtitleOrder=playback_subtitle_order(tracks),
                           pgsTracks=[index for index, track in enumerate(tracks) if track.format == "pgs"])
-            arguments = json.dumps([f"c{root.id}", routes.media_url, direct, labels, [track.label for track in tracks]])
+            arguments = json.dumps([root.html_id, routes.media_url, direct, labels, [track.label for track in tracks]])
             dialog.open()
             ui.run_javascript(f"({_CONTROLS})(...{arguments})")
         except Exception:
