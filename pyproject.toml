@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "mvdctop" }]
+authors = [{ name = "mvdctop" }, { email = "support@mvdc.top" }]
 keywords = ["nicegui", "video", "ffmpeg", "subtitles"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -40,8 +40,9 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/mvdctop/MDCPlayer"
-Issues = "https://github.com/mvdctop/MDCPlayer/issues"
+Homepage = "https://github.com/mvdctop/mdc-player"
+Repository = "https://github.com/mvdctop/mdc-player"
+Issues = "https://github.com/mvdctop/mdc-player/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
