@@ -14,8 +14,7 @@ from mdc_player import PlaybackSubtitle
 from mdc_player.pgs import decode_sup
 from mdc_player.player import _subtitle_track
 from mdc_player.streams import PlayerStreams
-from mdc_player.subtitle_session import PlayerSubtitles
-from mdc_player.subtitles import load_playback_subtitle
+from mdc_player.subtitles import PlayerSubtitles, load_playback_subtitle
 
 
 def sup_fixture():
@@ -62,6 +61,16 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 _subtitle_track(self.root, self.media, track)
 
+    def test_media_and_sidecar_can_use_different_roots(self):
+        second = self.root / "subtitles"
+        second.mkdir()
+        sidecar = second / "demo.srt"
+        sidecar.write_bytes(self.text.read_bytes())
+        track = PlaybackSubtitle(sidecar, "Text")
+        result = _subtitle_track((self.root, second), self.media, track)
+        self.assertEqual(result.path, sidecar)
+        self.assertEqual(load_playback_subtitle(result).splitlines()[-1], "Text")
+
     def test_pgs_coordinates_and_pixels(self):
         result = decode_sup(sup_fixture())
         self.assertEqual(result.frames, [(1, 320, 180, [(0, 12, 20, 2, 1)]), (4, 320, 180, [])])
@@ -88,7 +97,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
             for frame in result.frames:
                 publish(frame, result.images)
 
-        with patch("mdc_player.subtitle_session.load_playback_pgs", decode):
+        with patch("mdc_player.subtitles.load_playback_pgs", decode):
             old = asyncio.create_task(self.subtitles.select({"serial": 1, "index": 0}, results.append))
             self.assertTrue(await asyncio.to_thread(started.wait, 2))
             key = results[0]["pgs"].rsplit("/", 1)[1]
@@ -119,7 +128,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
         def key():
             return events[0]["pgs"].rsplit("/", 1)[1]
 
-        with patch("mdc_player.subtitle_session.load_playback_pgs", extract):
+        with patch("mdc_player.subtitles.load_playback_pgs", extract):
             await self.subtitles.select({"serial": 1, "index": 0}, events.append)
         self.assertEqual(manifest({"after": "1"}), {"frames": [[4, 320, 180, []]], "next": 2, "status": "complete"})
         self.assertEqual(self.subtitles.response(key(), {"image": "0"}).media_type, "image/png")

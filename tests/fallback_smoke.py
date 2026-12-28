@@ -3,7 +3,6 @@ import re
 
 from playwright.sync_api import expect, sync_playwright
 
-
 ERROR = """(video, code) => {
     Object.defineProperty(video, 'error', {configurable: true, value: {code}});
     video.dispatchEvent(new Event('error'));
@@ -42,14 +41,17 @@ def check(browser, *, early=False, remux=True, code=3, closed=False):
         expect(video).to_have_count(0)
     elif not early:
         page.wait_for_function("document.querySelector('video')?.currentTime > 0.35")
-        video.evaluate(ERROR, code)
+        assert not copies, copies
+        assert "?" not in video.evaluate("v => v.currentSrc")
+        if code is not None:
+            video.evaluate(ERROR, code)
     if remux and code in (3, 4) and not closed:
         expect(page.get_by_role("status").filter(has_text="Playback failed")).to_be_visible(timeout=4000)
         assert len(copies) == 1 and "audio=2" in copies[0], copies
         if not early:
             assert float(copies[0].split("start=")[-1]) > 0.2, copies
         video.evaluate(ERROR, 3)
-    elif not closed and code != 1:
+    elif not closed and code not in (None, 1):
         expect(page.get_by_role("status").filter(has_text="FFmpeg")).to_be_visible()
     assert len(copies) == int(remux and code in (3, 4) and not closed), copies
     assert not errors, errors
@@ -58,6 +60,7 @@ def check(browser, *, early=False, remux=True, code=3, closed=False):
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel="chrome")
+    check(browser, code=None)
     check(browser)
     check(browser, early=True, code=4)
     check(browser, early=True, remux=False, code=4)

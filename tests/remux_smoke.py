@@ -1,6 +1,7 @@
 """Generate demo.mkv in the working directory and check both remuxed tracks."""
 import subprocess
 import tempfile
+from itertools import pairwise
 from pathlib import Path
 
 from mdc_player.probe import copy_command, playback_keyframe, probe_playback
@@ -45,6 +46,6 @@ title=Second
         tracks = probe_playback(out)["audio"]
         assert len(tracks) == 1 and tracks[0]["codec"] == "aac"
         samples = run("-ss", "1", "-i", out, "-t", "1", "-ac", "1", "-ar", "8000", "-f", "u8", "pipe:1")
-        hz = sum(a < 128 <= b for a, b in zip(samples, samples[1:]))
+        hz = sum(a < 128 <= b for a, b in pairwise(samples))
         assert abs(hz - 440 * index) < 5
         print("Identical H.264 payload, AAC tone", hz, "Hz")

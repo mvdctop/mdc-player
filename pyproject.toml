@@ -16,6 +16,7 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Video :: Display",
 ]
 dependencies = [
@@ -30,6 +31,13 @@ browser-tests = [
     "playwright",
     "uvicorn>=0.22.0",
 ]
+native = [
+    "pywebview>=5.4",
+]
+dev = [
+    "pytest>=8",
+    "ruff>=0.9",
+]
 
 [project.urls]
 Repository = "https://github.com/mvdctop/MDCPlayer"
@@ -37,6 +45,7 @@ Issues = "https://github.com/mvdctop/MDCPlayer/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+exclude = ["examples*", "tests*"]
 
 [tool.setuptools.package-data]
 mdc_player = ["controls.js", "controls.css"]

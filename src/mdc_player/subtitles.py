@@ -1,17 +1,24 @@
+import asyncio
 import re
 import subprocess
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import monotonic
+from uuid import uuid4
+
+from starlette.responses import JSONResponse, Response
 
 from .probe import playback_tool
+from .tools import open_verified, spawn_media
 
 FFMPEG_INPUTS = {'.ass': 'ass', '.ssa': 'ass', '.mkv': 'matroska', '.mp4': 'mov', '.m4v': 'mov'}
 EMBEDDED_SUBTITLE_CONTAINERS = {'.mkv', '.mp4', '.m4v'}
 PLAYBACK_SUBTITLE_EXTENSIONS = {'.srt', '.vtt'}
 MAX_VTT_BYTES = 2 * 1024 * 1024
 SRT_TIMING = re.compile(r'^(\d+:\d{2}:\d{2})[,.](\d{3})\s*-->\s*(\d+:\d{2}:\d{2})[,.](\d{3})(?:[ \t]+.*)?$')
+_CACHE_CONTROL = {"Cache-Control": "private, no-store"}
 
 
 @dataclass(frozen=True)
@@ -52,8 +59,8 @@ def _extract_subtitle(track: PlaybackSubtitle, cancel: Event | None, *, codec: s
                '-i', str(track.path.absolute()), *output_options, '-map', stream,
                '-vn', '-an', '-dn', '-c:s', codec, '-f', muxer, 'pipe:1']
     try:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        process = spawn_media(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except (FileNotFoundError, PermissionError) as exc:
         raise FFmpegUnavailable() from exc
     with process:
@@ -135,7 +142,8 @@ def load_playback_subtitle(track: PlaybackSubtitle, *, cancel: Event | None = No
     if track.stream is not None and suffix in FFMPEG_INPUTS:
         raw = _extract_subtitle(track, cancel, codec='webvtt', muxer='webvtt', limit=MAX_VTT_BYTES, timeout=60, ffmpeg=ffmpeg)
     elif suffix in PLAYBACK_SUBTITLE_EXTENSIONS:
-        with track.path.open('rb') as file:
+        file, _ = open_verified(track.path)
+        with file:
             raw = file.read(MAX_VTT_BYTES + 1)
     else:
         raise ValueError('Unsupported playback subtitle format')
@@ -148,3 +156,207 @@ def load_playback_subtitle(track: PlaybackSubtitle, *, cancel: Event | None = No
             or '-->' not in text or len(text.encode('utf-8')) > MAX_VTT_BYTES):
         raise ValueError('Invalid or oversized WebVTT subtitle')
     return text
+
+
+class SubtitleImages:
+    def __init__(self, track_index):
+        self.track_index = track_index
+        self.key = uuid4().hex
+        self.frames = []
+        self.images = []
+        self.size = 0
+        self.status = "loading"
+        self.lock = Lock()
+
+    def append(self, frame, images):
+        with self.lock:
+            if self.status != "loading":
+                return
+            new_images = images[len(self.images):]
+            self.size += sum(map(len, new_images)) + 256 + 256 * len(frame[3])
+            self.images.extend(new_images)
+            self.frames.append(frame)
+
+    def finish(self, ok):
+        with self.lock:
+            if self.status == "loading":
+                self.status = "complete" if ok else "failed"
+
+    def close(self):
+        with self.lock:
+            self.status = "closed"
+            self.frames.clear()
+            self.images.clear()
+
+    def response(self, params):
+        with self.lock:
+            if self.status == "closed":
+                return Response(status_code=404)
+            if "image" in params:
+                index = int(params["image"])
+                if not 0 <= index < len(self.images):
+                    return Response(status_code=404)
+                return Response(self.images[index], media_type="image/png", headers=_CACHE_CONTROL)
+            after = int(params.get("after", "0"))
+            if not 0 <= after <= len(self.frames):
+                return Response(status_code=400)
+            end = min(after + 1000, len(self.frames))
+            status = "loading" if end < len(self.frames) else self.status
+            return JSONResponse({"frames": self.frames[after:end], "next": end, "status": status},
+                                headers=_CACHE_CONTROL)
+
+
+class PlayerSubtitles:
+    """Serialize extraction and keep a bounded, session-owned cache of completed tracks."""
+
+    max_tracks = 4
+    max_bytes = 96 * 1024 * 1024
+
+    def __init__(self, tracks, streams, prefix, authorized, *, validate=None):
+        self.tracks = tracks
+        self.streams = streams
+        self.prefix = prefix
+        self.authorized = authorized
+        self.validate = validate
+        self.cache = OrderedDict()
+        self.images = {}
+        self.size = 0
+        self.latest_serial = 0
+        self.cancel = Event()
+        self.active = None
+        self.lock = asyncio.Lock()
+        self.closed = False
+        self.selected = -1
+        self.revoked = set()
+
+    def revoke(self):
+        removed = []
+        for index, track in enumerate(self.tracks):
+            if index in self.revoked or self.authorized(track):
+                continue
+            removed.append(index)
+            self.revoked.add(index)
+            if self.selected == index:
+                self._cancel_load()
+                self.selected = -1
+            if index in self.cache:
+                item, size = self.cache.pop(index)
+                self.size -= size
+                if isinstance(item, SubtitleImages):
+                    self._drop(item)
+        return removed
+
+    def _drop(self, images):
+        self.images.pop(images.key, None)
+        images.close()
+
+    def _cancel_load(self):
+        self.cancel.set()
+        if self.active is not None:
+            self._drop(self.active)
+            self.active = None
+
+    def close(self):
+        self.closed = True
+        self._cancel_load()
+        for images in self.images.values():
+            images.close()
+        self.images.clear()
+        self.cache.clear()
+        self.size = 0
+
+    def _store(self, index, track):
+        size = track.size if isinstance(track, SubtitleImages) else len(track.encode("utf8"))
+        self.cache[index] = track, size
+        self.size += size
+        # A selected track can still stream when it exceeds the completed-cache budget.
+        while self.size > self.max_bytes or len(self.cache) > self.max_tracks:
+            key, (evicted, length) = self.cache.popitem(last=False)
+            self.size -= length
+            if key == index and isinstance(evicted, SubtitleImages):
+                self.active = evicted
+            elif isinstance(evicted, SubtitleImages):
+                self._drop(evicted)
+
+    async def select(self, args, send):
+        if self.closed or not isinstance(args, dict):
+            return
+        index, serial = args.get("index"), args.get("serial")
+        if (type(index) is not int or type(serial) is not int or serial <= self.latest_serial
+                or not -1 <= index < len(self.tracks)):
+            return
+        self.latest_serial = serial
+        self._cancel_load()
+        self.selected = index
+        if index < 0:
+            return
+        cancel = self.cancel = Event()
+        track = self.tracks[index]
+
+        def result(*, text=None, pgs=None, missing=False):
+            send({"serial": serial, "text": text, "pgs": pgs, "embedded": track.embedded, "missing": missing})
+
+        async with self.lock:
+            if self.closed or cancel.is_set():
+                return
+            if index in self.revoked or not self.authorized(track):
+                result()
+                return
+            if self.validate:
+                valid = await asyncio.to_thread(self.validate, track.path)
+                if self.closed or cancel.is_set():
+                    return
+                if not valid:
+                    result()
+                    return
+            if index in self.cache:
+                cached, _ = self.cache[index]
+                self.cache.move_to_end(index)
+                if isinstance(cached, SubtitleImages):
+                    result(pgs=self.prefix + cached.key)
+                else:
+                    result(text=cached)
+                return
+            text = images = None
+            ok = missing = False
+            try:
+                if track.format == "pgs":
+                    images = self.active = SubtitleImages(index)
+                    self.images[images.key] = images
+                    result(pgs=self.prefix + images.key)
+                    await self.streams.worker(load_playback_pgs, track, cancel=cancel,
+                                              ffmpeg=self.streams.ffmpeg, on_frame=images.append)
+                else:
+                    text = await self.streams.worker(load_playback_subtitle, track, cancel=cancel,
+                                                     ffmpeg=self.streams.ffmpeg)
+                ok = True
+            except FFmpegUnavailable:
+                missing = True
+            except (OSError, ValueError):
+                pass
+            finally:
+                if images is not None:
+                    images.finish(ok)
+            if self.closed or cancel.is_set():
+                return
+            if images is not None:
+                if ok:
+                    self.active = None
+                    self._store(index, images)
+                elif missing:
+                    self._drop(images)
+                    self.active = None
+                    result(missing=True)
+            else:
+                if text is not None:
+                    self._store(index, text)
+                result(text=text, missing=missing)
+
+    def response(self, key, params):
+        images = self.images.get(key)
+        if images is None or not self.authorized(self.tracks[images.track_index]):
+            return Response(status_code=404)
+        try:
+            return images.response(params)
+        except ValueError:
+            return Response(status_code=400)

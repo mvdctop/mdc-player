@@ -2,12 +2,13 @@ from pathlib import Path
 from secrets import token_urlsafe
 
 from nicegui import ui
+
 from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
 
 
 @ui.page("/")
 def index():
-    player = MDCPlayer()
+    player = MDCPlayer(roots=["."])
 
     async def play():
         await player.open(Path("demo.mkv"), title="Demo")

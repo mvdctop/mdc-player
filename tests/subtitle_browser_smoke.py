@@ -1,6 +1,7 @@
 """Exercise real subtitles, playback shortcuts, and host callbacks in Chrome."""
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,8 +14,11 @@ from test_subtitles import sup_fixture
 def serve():
     import uvicorn
     from fastapi import FastAPI
+    from fastapi.responses import FileResponse
     from nicegui import ui
+
     from mdc_player import MDCPlayer, PlaybackSubtitle, PlayerAwareGZipMiddleware
+    from mdc_player import play as play_file
 
     @ui.page("/")
     def index(native: bool = False):
@@ -23,19 +27,20 @@ def serve():
         def window(enabled):
             feedback.set_text(f"Window {enabled}")
 
-        player = MDCPlayer(root=".", translate=lambda key: "Dismiss" if key == "close" else None,
+        player = MDCPlayer(roots=["."], translate=lambda key: "Dismiss" if key == "close" else None,
                            subtitle_font_scale=125, on_subtitle_font_scale=lambda scale: feedback.set_text(f"Size {scale}"),
                            on_fullscreen=window if native else None)
         tracks = (
             PlaybackSubtitle("bad.srt", "Broken", default=True),
             PlaybackSubtitle("demo.srt", "Sidecar"),
             PlaybackSubtitle("demo.vtt", "Styled"),
-            PlaybackSubtitle("demo.mkv", "Embedded", stream=0),
-            PlaybackSubtitle("demo.mkv", "PGS", stream=2, absolute_stream=True, format="pgs"),
+            PlaybackSubtitle("videos/demo.mkv", "Embedded", stream=0),
+            PlaybackSubtitle("videos/demo.mkv", "PGS", stream=2, absolute_stream=True, format="pgs"),
         )
 
         async def play(title, previous=None, following=None):
-            await player.open("demo.mkv", title=title, subtitles=tracks, previous=previous, following=following)
+            await player.set_roots(["."])
+            await player.open("videos/demo.mkv", title=title, subtitles=tracks, previous=previous, following=following)
 
         async def first():
             await play("First episode", following=second)
@@ -46,10 +51,27 @@ def serve():
         async def transport():
             await player.open("demo.ts", title="Transport stream")
 
+        async def local_mp4():
+            await play_file(Path("private-demo.mp4").resolve())
+
+        async def remote_mp4():
+            await play_file(f"http://127.0.0.1:{os.environ['MDC_TEST_PORT']}/fixture.mp4?token=test")
+
+        async def restrict():
+            await player.set_roots(["videos"])
+
+        ui.button("Restrict", on_click=restrict)
+        ui.button("Open HTTP", on_click=remote_mp4)
         ui.button("Open player", on_click=first)
+        ui.button("Open MP4", on_click=local_mp4)
         ui.button("Open transport stream", on_click=transport)
 
     server = FastAPI()
+
+    @server.get("/fixture.mp4")
+    async def fixture():
+        return FileResponse("private-demo.mp4")
+
     ui.run_with(server, mount_path="/gateway", storage_secret=token_urlsafe(),
                 gzip_middleware_factory=PlayerAwareGZipMiddleware)
     uvicorn.run(server, host="127.0.0.1", port=int(os.environ["MDC_TEST_PORT"]), access_log=False)
@@ -68,8 +90,66 @@ def build_fixture(directory):
         "-t", "10", "-c:v", "libx264", "-g", "48", "-c:s", "copy", "demo.mkv",
     ], cwd=directory, check=True)
     subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-i", "demo.mkv", "-map", "0:v", "-c", "copy", "private-demo.mp4",
+    ], cwd=directory, check=True)
+    subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-i", "demo.mkv", "-map", "0:v", "-c", "copy", "demo.ts",
     ], cwd=directory, check=True)
+
+
+def check_subtitle_capture(page, video, *, bitmap=False, empty=False, edge=False):
+    from playwright.sync_api import expect
+
+    page.evaluate("""() => {
+        window.framesCopied = [];
+        Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+            write: async ([item]) => {
+                const image = await createImageBitmap(await item.getType('image/png'));
+                const canvas = document.createElement('canvas');
+                canvas.width = image.width;
+                canvas.height = image.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(image, 0, 0);
+                framesCopied.push(ctx.getImageData(0, 0, image.width, image.height));
+                image.close();
+            }
+        }});
+    }""")
+    video.click(button="right")
+    main = page.get_by_role("button", name="Copy video frame", exact=True)
+    main.click()
+    page.wait_for_function("framesCopied.length === 1")
+    if edge:
+        video.click(button="right", position={"x": video.bounding_box()["width"] - 10, "y": 130})
+    else:
+        video.click(button="right")
+    arrow = page.locator(".mdc-frame-arrow")
+    expect(arrow).to_be_visible()
+    if edge:
+        arrow.click()
+    else:
+        main.hover()
+    child = page.locator(".mdc-frame-sub button")
+    expect(child).to_be_in_viewport(ratio=1)
+    if edge:
+        assert child.bounding_box()["x"] < main.bounding_box()["x"]
+    child.click()
+    page.wait_for_function("framesCopied.length === 2")
+    diff = page.evaluate("""() => {
+        const [a,b] = framesCopied;
+        if (a.width !== b.width || a.height !== b.height) throw Error('frame size changed');
+        const changed = [];
+        for (let i = 0; i < a.data.length; i += 4)
+            if (a.data[i] !== b.data[i] || a.data[i+1] !== b.data[i+1] || a.data[i+2] !== b.data[i+2])
+                changed.push(i / 4);
+        return changed;
+    }""")
+    if empty:
+        assert not diff
+    elif bitmap:
+        assert diff == [20 * 320 + 12, 20 * 320 + 13], diff[:10]
+    else:
+        assert len(diff) > 20, len(diff)
 
 
 def check(browser, url):
@@ -91,6 +171,7 @@ def check(browser, url):
     page.wait_for_function("document.querySelector('video')?.currentTime > 0.8")
     video.click()
     expect(text).to_have_text("Sidecar cue")
+    check_subtitle_capture(page, video)
     settings.click()
     subtitle = player.get_by_label("Subtitles", exact=True)
     expect(subtitle).to_have_value("1")
@@ -104,6 +185,8 @@ def check(browser, url):
     delay = player.get_by_label("Subtitle delay (seconds)")
     delay.fill("2")
     expect(text).to_be_empty()
+    check_subtitle_capture(page, video, empty=True)
+    settings.click()
     delay.fill("0")
     expect(text).to_have_text("Sidecar cue")
     delay.press("m")
@@ -112,6 +195,18 @@ def check(browser, url):
     subtitle.select_option("2")
     expect(video.locator("track")).to_have_count(1)
     expect(size).to_be_hidden()
+    page.wait_for_function("document.querySelector('track')?.track.activeCues?.length > 0")
+    check_subtitle_capture(page, video, edge=True)
+    settings.click()
+    page.get_by_role("button", name="Restrict", include_hidden=True).evaluate("el => el.click()")
+    expect(subtitle).to_have_value("")
+    expect(video.locator("track")).to_have_count(0)
+    expect(subtitle.locator("option[value='1']")).to_have_count(0)
+    video.click(button="right")
+    expect(page.locator(".mdc-frame-arrow")).to_be_hidden()
+    expect(page.locator(".mdc-frame-sub")).to_be_hidden()
+    page.keyboard.press("Escape")
+    settings.click()
     subtitle.select_option("3")
     expect(text).to_have_text("Embedded cue")
     subtitle.select_option("4")
@@ -125,6 +220,7 @@ def check(browser, url):
     pgs = player.locator(".mdc-video-pgs img")
     expect(pgs).to_be_visible()
     assert pgs.evaluate("img => img.complete && img.naturalWidth === 2 && img.style.left === '3.75%'")
+    check_subtitle_capture(page, video, bitmap=True)
     image = pgs.evaluate("img => img.src")
     assert "/gateway/_mdc/media/" in image
     other = browser.new_context()
@@ -155,6 +251,124 @@ def check(browser, url):
     page.close()
 
 
+def check_stats(browser, url):
+    from playwright.sync_api import expect
+
+    from mdc_player import __version__
+
+    for name in ("Open MP4", "Open transport stream"):
+        page = browser.new_page()
+        page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+            value: {
+                writeText: async text => {window.copiedStats = text;},
+                write: async ([item]) => {
+                    const image = await createImageBitmap(await item.getType('image/png'));
+                    window.frameSize = [image.width, image.height];
+                    image.close();
+                }
+            }
+        })""")
+        page.set_default_timeout(8000)
+        requests = []
+        page.on("request", lambda r, requests=requests: requests.append(r.url) if r.url.endswith("?stats") else None)
+        page.goto(url, wait_until="networkidle")
+        page.get_by_role("button", name=name).click()
+        page.wait_for_function("document.querySelector('video')?.currentTime > 0.4")
+        assert not requests
+        video = page.locator(".mdc-video-player video")
+        video.click(button="right")
+        buttons = page.locator(".mdc-stream-menu button")
+        expect(buttons).to_have_count(3)
+        expect(page.locator(".mdc-frame-arrow, .mdc-frame-sub")).to_have_count(0)
+        buttons.nth(1).click()
+        assert re.fullmatch(r"00:00:\d{2}\.\d{3}", page.evaluate("window.copiedStats"))
+        video.click(button="right")
+        buttons.first.click()
+        page.wait_for_function("window.frameSize")
+        assert page.evaluate("window.frameSize") == video.evaluate("v => [v.videoWidth, v.videoHeight]")
+        video.click(button="right")
+        item = buttons.last
+        expect(item.locator('[data-icon="stats"] svg')).to_be_visible()
+        expect(item.locator("kbd")).to_have_text("D")
+        expect(item).to_have_attribute("aria-pressed", "false")
+        item.click()
+        panel = page.locator(".mdc-live-stats")
+        expect(panel).to_be_visible()
+        before = panel.bounding_box()
+        panel.locator("header strong").hover()
+        page.mouse.down()
+        page.mouse.move(before["x"] + 650, before["y"] + 115, steps=5)
+        page.mouse.up()
+        moved = panel.bounding_box()
+        assert moved["x"] > before["x"] + 200 and moved["y"] > before["y"]
+        page.keyboard.press("d")
+        page.keyboard.press("d")
+        expect(panel).to_be_visible()
+        again = panel.bounding_box()
+        assert abs(again["x"] - moved["x"]) < 1, (again, moved)
+        footer = panel.locator("footer")
+        expect(footer).to_have_text(f"MDC Player v{__version__}")
+        link = footer.get_by_role("link", name=f"MDC Player v{__version__}")
+        expect(link).to_have_attribute("href", "https://github.com/mvdctop/MDCPlayer")
+        expect(link).to_have_attribute("target", "_blank")
+        expect(link).to_have_attribute("rel", "noopener noreferrer")
+        expect(footer).to_have_css("text-align", "right")
+        expect(link.locator("span")).to_have_text(f"v{__version__}")
+        expect(panel.locator("header")).to_have_css("border-bottom-color", "rgba(255, 255, 255, 0.1)")
+        expect(panel).to_contain_text("Mb/s")
+        expect(panel).to_contain_text("MB/s")
+        data = page.request.get(requests[-1]).json()
+        assert set(data) == {"bytes"} and data["bytes"] > 0
+        if name == "Open MP4":
+            media = requests[-1].split("?")[0]
+            response = page.request.get(media, headers={"Range": "bytes=0-65535"}, max_redirects=0)
+            assert response.status == 206 and len(response.body()) == 65536
+            expect(panel).to_contain_text(re.compile(r"0\.\d*[1-9]\d* MB/s|[1-9]\d*\.\d+ MB/s"))
+        copy_stats = panel.get_by_role("button", name="Copy stats")
+        expect(copy_stats.locator("svg")).to_be_visible()
+        copy_stats.click()
+        expect(panel).to_contain_text("Copied")
+        expect(panel.locator(".mdc-copy-stats svg")).to_be_visible()
+        copied = page.evaluate("window.copiedStats")
+        for value in (panel.inner_text(), copied):
+            assert "Video bitrate" in value
+            assert all(s not in value for s in ("private-demo", "Private title", "demo.ts", "://", "_mdc",
+                                               requests[-1].split("/")[-1].split("?")[0]))
+        page.keyboard.press("d")
+        expect(panel).to_be_hidden()
+        page.set_viewport_size({"width": 420, "height": 360})
+        page.keyboard.press("d")
+        expect(panel).to_be_visible()
+        page.wait_for_function("""() => {
+            const box = document.querySelector('.mdc-live-stats').getBoundingClientRect();
+            return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+        }""")
+        footer.scroll_into_view_if_needed()
+        expect(footer).to_be_in_viewport(ratio=1)
+        page.keyboard.press("d")
+        expect(panel).to_be_hidden()
+        count = len(requests)
+        page.wait_for_timeout(650)
+        assert len(requests) == count
+        video.click(button="right")
+        item.click()
+        expect(panel).to_be_visible()
+        player = page.locator(".mdc-video-player")
+        player.click(button="right", position={"x": 400, "y": 100})
+        expect(item).to_have_attribute("aria-pressed", "true")
+        item.click()
+        expect(panel).to_be_hidden()
+        if name == "Open MP4":
+            page.keyboard.press("Escape")
+            expect(video).to_have_count(0)
+            page.get_by_role("button", name="Open HTTP").click()
+            page.wait_for_function("document.querySelector('video')?.currentTime > 0.4")
+            page.keyboard.press("d")
+            expect(panel).to_be_visible()
+            assert "fixture.mp4" not in panel.inner_text()
+        page.close()
+
+
 def check_transport(browser, url):
     from playwright.sync_api import expect
 
@@ -171,13 +385,33 @@ def check_transport(browser, url):
     located = page.request.get(media_url + "?audio=-1&start=3.25&locate=true").json()
     assert 0 <= located["position"] <= 3.25
     assert located.get("start", 3.25) <= 3.25
-    page.get_by_label("Position").fill("675")
+    # Force the reload path even when Chrome has buffered the entire short fixture.
+    assert page.get_by_label("Position").evaluate("""slider => {
+        const v = document.querySelector('video');
+        const overlay = document.querySelector('.mdc-video-seek-loading');
+        const expected = document.createElement('canvas');
+        expected.width = v.videoWidth;
+        expected.height = v.videoHeight;
+        expected.getContext('2d').drawImage(v, 0, 0);
+        Object.defineProperty(v, 'buffered', {value: {length: 0}, configurable: true});
+        const jump = value => {
+            slider.value = value;
+            slider.dispatchEvent(new Event('change'));
+        };
+        jump(500);
+        const frame = overlay.querySelector('canvas');
+        jump(675);
+        delete v.buffered;
+        return !overlay.hidden && frame && frame === overlay.firstChild &&
+            frame.toDataURL() === expected.toDataURL();
+    }""")
     expect(player.get_by_label("Elapsed")).to_have_text(re.compile(r"0:06 / 0:(?:09|10)"))
     page.wait_for_function("""() => {
         const v = document.querySelector('video');
         return v.paused && !v.muted && v.readyState >= 2 &&
             document.querySelector('.mdc-video-seek-loading').hidden;
     }""")
+    expect(player.locator(".mdc-video-seek-loading canvas")).to_have_count(0)
     page.close()
 
 
@@ -215,6 +449,9 @@ def main():
     url = f"http://127.0.0.1:{port}/gateway/"
     with tempfile.TemporaryDirectory() as directory:
         build_fixture(Path(directory))
+        videos = Path(directory) / "videos"
+        videos.mkdir()
+        shutil.copyfile(Path(directory) / "demo.mkv", videos / "demo.mkv")
         env = dict(os.environ, MDC_TEST_PORT=str(port))
         with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--serve"], cwd=directory, env=env) as server:
             try:
@@ -232,6 +469,7 @@ def main():
                     raise RuntimeError("NiceGUI fixture server exited before serving the page")
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(channel="chrome")
+                    check_stats(browser, url)
                     check(browser, url)
                     check_native_callback(browser, url)
                     check_transport(browser, url)
