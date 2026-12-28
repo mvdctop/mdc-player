@@ -138,7 +138,7 @@ Shortcuts apply when the player has focus. Sliders, input fields, and menus keep
 
 | Key | Action |
 | --- | --- |
-| `Space` | Play or pause |
+| `Space` / `K` | Play or pause |
 | `←` / `→` | Seek 5 seconds back or forward |
 | `Ctrl+←` / `Ctrl+→` | Seek 30 seconds back or forward |
 | `↑` / `↓` | Raise or lower volume by 5 percentage points |

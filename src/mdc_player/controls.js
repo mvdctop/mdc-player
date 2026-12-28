@@ -1698,6 +1698,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     };
     const shortcuts = {
         Space: toggle,
+        KeyK: toggle,
         ArrowUp: () => changeVolume(0.05),
         ArrowDown: () => changeVolume(-0.05),
         KeyF: fullscreen,

@@ -129,7 +129,7 @@ Los atajos funcionan cuando el reproductor tiene el foco. Los deslizadores, camp
 
 | Tecla | Acción |
 | --- | --- |
-| `Espacio` | Reproducir o pausar |
+| `Espacio` / `K` | Reproducir o pausar |
 | `←` / `→` | Retroceder o avanzar 5 segundos |
 | `Ctrl+←` / `Ctrl+→` | Retroceder o avanzar 30 segundos |
 | `↑` / `↓` | Subir o bajar el volumen 5 puntos porcentuales |
