@@ -3,7 +3,7 @@ from importlib.metadata import PackageNotFoundError, version
 try:
     __version__ = version("mdc-player")
 except PackageNotFoundError:
-    __version__ = "0.1.0a2"
+    __version__ = "0.1.1"
 
 from .player import MDCPlayer as MDCPlayer
 from .player import play as play
