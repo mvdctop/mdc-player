@@ -1,16 +1,15 @@
-# MDC Player – 適用於 NiceGUI 的進階 Python 網頁影片播放器
+# MDC Player · Web Components + Starlette
 
 > 本頁內容可能落後於[英文版](../README.md)。
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
-[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
+[![MDC Player v0.3.0](https://img.shields.io/badge/MDC%20Player-v0.3.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
-[![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![MIT](https://img.shields.io/badge/License-MIT-7651B5)](../LICENSE)
 
-MDC Player 是基於 Web 的獨立 NiceGUI 影片播放器，支援瀏覽器直接播放、FFmpeg 重新封裝、多音軌、文字與 PGS 字幕、章節跳轉及自訂控制列。
+同一個 Web Component 可直接播放瀏覽器支援的 URL，也可連接 Starlette 媒體服務，透過 FFmpeg 重新封裝、轉碼、切換音軌與載入字幕。
 
 MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture) 的開源元件。
 
@@ -18,37 +17,26 @@ MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Dat
 
 ## 快速開始
 
-請使用 Python 3.12+。將瀏覽器支援的 `demo.mp4` 放在專案根目錄，並在該目錄執行以下指令。直接播放無須安裝 FFmpeg。
+```html
+<script type="module" src="/assets/mdc-player.js"></script>
+<mdc-player src="/movies/demo.mp4" controls language="zh-Hant"></mdc-player>
+```
+
+[mdc-player.js](../src/mdc_player/frontend/mdc-player.js) · [static.html](../examples/static.html)
+
+播放時變更 `language` 會立即更新控制項文字，保留播放進度、音軌和字幕選擇。`muted` 屬性、`player.muted` 和靜音按鈕保持同步，移除屬性即可取消靜音。
+
+從專案根目錄執行範例，開啟 http://127.0.0.1:18081。僅供本機使用，請傳入可信任的檔案。
 
 ```sh
-python -m pip install .
-python examples/basic.py
+python -m pip install ".[demo]"
+python examples/demo_web.py --language zh-Hant "demo.mp4" "next.mkv"
 ```
-
-開啟[範例頁面](http://127.0.0.1:18081)。
-
-在 NiceGUI 非同步回呼中，向 `play()` 傳入可信的本機檔案路徑、Windows UNC 路徑、HTTP(S) 或 RTSP 位址。URL 請用字串。相對路徑從工作目錄解析，執行服務的帳戶需有共用目錄的讀取權限。`ui.run()` 需設定 `storage_secret`。重複呼叫會重用並傳回目前頁面的播放器。處理使用者輸入時，請用 `MDCPlayer(allow_local=check)` 限制檔案範圍，並另行驗證遠端位址。
-
-```python
-from mdc_player import play
-
-async def start():
-    await play("demo.mp4")
-    # await play(r"\\nas\media\movie.mkv")
-    # await play("https://media.example/video.mp4", allow_remote=True)
-    # await play("rtsp://camera.example/live", allow_remote=True)
-```
-
-### 示範程式的介面語言
-
-網頁版和原生視窗版預設使用英語。播放前可從下拉選單切換語言，也可透過 `--language` 指定。請在專案根目錄選一條指令執行。原生視窗版需先執行 `python -m pip install ".[native]"`。從原始碼啟動時，兩者都優先使用專案內的 `src`。
 
 ```sh
-python examples/demo_web.py --language zh-Hant
-python examples/demo_native_window.py --language zh-Hant
+python -m pip install ".[native]"
+python examples/demo_native_window.py --language zh-Hant "demo.mp4"
 ```
-
-兩個範例都可在沒有 FFmpeg 時啟動。`examples/test.mkv` 可能需要轉碼；請安裝 `ffmpeg` 和 `ffprobe`。範例僅供本機單人使用：探測前會將輸入限制在啟動檔案所在目錄（無法使用時改用工作目錄）。請勿作為多人服務部署，遠端網址須在啟動時指定。
 
 ## 播放格式與相容性
 
@@ -69,18 +57,7 @@ HEVC 播放取決於瀏覽器、作業系統與裝置。
 
 ### 遠端 URL、RTSP 與 `.strm`
 
-> 僅允許可信任的來源。`allow_remote` 只檢查初始網址。請在網路層限制 FFmpeg 和 ffprobe 的對外連線，避免重新導向或 DNS 變更導致連線至未授權的目的地。不支援內含帳號密碼的 HTTP(S) 網址及遠端播放清單。範例的輸入欄會隱藏啟動網址，但瀏覽器直接播放 HTTP(S) 媒體時仍可看到實際網址。
-
-遠端來源預設停用，必須由宿主明確允許。即使由瀏覽器直接播放，工具可用時伺服器也會探測媒體。
-
-`MDCPlayer.open()` 也支援 `http://` 與 `https://` 媒體 URL。瀏覽器支援的 MP4、M4V 與 WebM 會直接播放；其他 HTTP 媒體透過 FFmpeg 讀取。`rtsp://` 一律由 FFmpeg 重新封裝，RTSP 位址不會暴露給瀏覽器。
-
-使用 `await player.open("camera.strm")` 開啟 UTF-8 指標檔。第一個非空白、非註解行指定網址或本機檔案。相對路徑以各層指標所在目錄為準。每個檔案上限為 64 KiB，最多 8 層，禁止循環參照。
-
-```text
-https://media.example/video.mp4
-```
-
+遠端播放需要設定 allow_remote 和 FFmpeg。請限制對外連線與重新導向。本機 .strm 指標會逐層驗證。
 
 ### 邊下載邊播放
 
@@ -98,7 +75,7 @@ https://media.example/video.mp4
 
 ```sh
 python tests/remux_smoke.py
-python examples/advanced.py
+python examples/demo_web.py demo.mkv
 ```
 
 ## 字幕支援
@@ -112,21 +89,19 @@ python examples/advanced.py
 
 播放器會優先嘗試外掛字幕，再嘗試內嵌軌。同組優先嘗試標記為 `default=True` 的軌道。文字與 PGS 字幕都能調整 −600 至 +600 秒的延遲，正值表示較晚顯示。字級可設定為 50% 至 200%，僅套用至無樣式的文字字幕。
 
-宿主透過 `open(..., subtitles=...)` 傳入選定的字幕軌。內嵌字幕的 `path` 使用目前影片，`stream` 可填寫從零開始的字幕相對索引。若使用容器絕對串流索引，請設定 `absolute_stream=True`。PGS 須使用絕對索引，並設定 `format="pgs"`。下例假設素材存在，且內嵌字幕的索引與範例相符。
+宿主透過 `register(..., subtitles=...)` 傳入選定的字幕軌。內嵌字幕的 `path` 使用目前影片，`stream` 可填寫從零開始的字幕相對索引。若使用容器絕對串流索引，請設定 `absolute_stream=True`。PGS 須使用絕對索引，並設定 `format="pgs"`。下例假設素材存在，且內嵌字幕的索引與範例相符。
 
 ```python
 from mdc_player import PlaybackSubtitle
 
-
-async def play_demo(player):
-    await player.open(
-        "demo.mkv",
-        subtitles=[
-            PlaybackSubtitle("demo.srt", "外掛 SRT"),
-            PlaybackSubtitle("demo.mkv", "內嵌文字", stream=0),
-            PlaybackSubtitle("demo.mkv", "PGS", stream=4, absolute_stream=True, format="pgs"),
-        ],
-    )
+handle = await server.register(
+    movie, owner=session_id, discover=False,
+    subtitles=[
+        PlaybackSubtitle(sidecar, "SRT"),
+        PlaybackSubtitle(movie, "Text", stream=0),
+        PlaybackSubtitle(movie, "PGS", stream=4, absolute_stream=True, format="pgs"),
+    ],
+)
 ```
 
 ## 快速鍵
@@ -145,62 +120,38 @@ async def play_demo(player):
 | `Z` / `X` | 減少或增加 0.1 秒字幕延遲 |
 | `I` | 開啟或關閉設定 |
 | `D` | 開啟或關閉即時串流資訊 |
-| `P` / `N` | 播放上一集或下一集，須由宿主提供對應回呼 |
-| `Esc` | 離開全螢幕或關閉播放器 |
+| `P` / `N` | 上一集 / 下一集 (`previous` → `mdcprevious`, `next` → `mdcnext`) |
+| `Esc` | 離開全螢幕或關閉播放器 (`closable` → `mdcclose`) |
 
-按右鍵可複製畫面或播放時間。剪貼簿需要 HTTPS 或 localhost 環境。擷取畫面需要 FFmpeg，最高解析度為 1920 × 1080。
+按右鍵可複製畫面或播放時間。剪貼簿需要 HTTPS 或 localhost 環境。原生模式透過 Canvas 以原始解析度擷取同源影片，跨來源影片可能無法擷取。MDC 模式使用 FFmpeg，最高解析度為 1920 × 1080。
 
 ### 即時串流資訊
 
-傳輸速率（MB/s）只計算伺服器送出的資料，不含直接播放遠端媒體的流量。影片位元率（Mb/s）由瀏覽器估算。
+傳輸速率（MB/s）統計媒體伺服器送出的資料。影片位元率（Mb/s）由瀏覽器估算。
 
-## 整合 NiceGUI
+## HTTP API · ASGI
 
-每頁建立一個播放器。預設拒絕本機檔案和遠端網址。同步回呼 `allow_local(path)` 僅在允許存取時回傳 `True`。解析前的絕對路徑與解析後的實際路徑都要通過檢查，包括指標和字幕。回呼可能在工作執行緒和事件迴圈執行，請避免阻塞。遠端網址由 `allow_remote` 授權。
-
-`await player.track_counts(media)` 會傳回 `(音軌數, 字幕軌數)`。遠端媒體或無法偵測時傳回 `None`。軌道統計、字幕偵測及 `open()` 共用同一個 `ResolvedMedia`。
+在宿主程式掛載 MediaServer。驗證工作階段權限後註冊檔案，為 handle.url 加上公開掛載路徑，關閉時撤銷授權。
 
 ```python
-from pathlib import Path
-from secrets import token_urlsafe
+from mdc_player import MediaServer
 
-from nicegui import ui
-from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
+server = MediaServer(resolve_owner=resolve_owner, allow_local=policy)
+app.mount("/player", server)
 
-
-@ui.page("/")
-def index():
-    folder = Path.cwd().resolve()
-    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
-
-    async def play():
-        media = await player.resolve_media("demo.mp4")
-        tracks = await player.embedded_subtitles(media)
-        player.set_subtitle_scale(100)
-        await player.open(media, title="Demo", subtitles=tracks)
-
-    ui.button("Play", on_click=play)
-    ui.button("Close", on_click=player.close)
-
-
-ui.run(
-    host="127.0.0.1",
-    storage_secret=token_urlsafe(),
-    gzip_middleware_factory=PlayerAwareGZipMiddleware,
-)
+async def open_movie(movie, session_id):
+    handle = await server.register(movie, owner=session_id)
+    return handle, "/player/" + handle.url
 ```
 
-### 宿主設定
+```html
+<script type="module" src="/player/mdc-player.js"></script>
+<mdc-player provider="mdc" src="/player/v1/media/abc123" controls></mdc-player>
+```
 
-- **媒體與工作階段範圍。** 使用私密的 `storage_secret` 簽署瀏覽器工作階段。只有 `allow_local` 授權的檔案可供播放。同一工作階段中的分頁可共用有效的媒體網址。切換或關閉影片後，舊的媒體與 PGS 網址會失效。使用 `PlayerAwareGZipMiddleware` 避免壓縮媒體串流。
-- **相鄰集數。** 在 `open()` 傳入不帶參數的 `previous` 和 `following` 回呼，支援同步及非同步函式。播放器只顯示已有回呼的操作入口。
-- **介面文字、偏好與全螢幕。** 傳入 `language="en"`、`"zh-Hans"`、`"zh-Hant"`、`"ja"`、`"ko"` 或 `"es"`，即可使用內建的英語、簡體中文、繁體中文、日語、韓語或西班牙語介面文字。`translate(key)` 仍可用來覆寫單一介面文字，並以所選語言作為後備。用 `subtitle_font_scale` 還原初始字級，以 `on_subtitle_font_scale(percent)` 儲存變更。預設使用瀏覽器全螢幕，使用原生視窗的宿主可透過 `on_fullscreen(enabled)` 管理視窗全螢幕。 呼叫 `player.set_language("zh-Hant")` 後，下次 `open()` 會使用繁體中文，並保留自訂翻譯。
+每個新控制代碼都要先請求 `GET info`，確認 `remux=true` 後再請求 `GET stream`。提前請求串流會收到 HTTP 410。元件會自動處理此順序。
 
-變更本機權限後呼叫 `player.refresh_permissions()`。已解析的物件會失效，播放器會關閉未授權的影片並移除未授權的字幕。停止遠端播放請呼叫 `await player.close()`。
-
-`MDCPlayer(allow_remote=check)` 接受同步或非同步函式，參數為初始 HTTP(S) 或 RTSP 網址，包含指標檔案中的網址。僅回傳 `True` 時允許。省略回呼時預設停用遠端播放。重新導向和巢狀資源仍需另行限制對外連線。HTTP(S) 探測結果快取 60 秒，RTSP 不跨工作階段快取。
-
-使用 `from mdc_player import set_remux_limit` 匯入後，呼叫 `set_remux_limit(4)` 將整個處理程序的並行重封裝數限制為 4。超額請求回傳 HTTP 503，現有串流繼續播放。`set_remux_limit(None)` 恢復預設的無上限模式。探測、擷取畫面及字幕擷取不計入此限制。
+`await server.revoke(handle)` · [Starlette](../examples/starlette_demo.py)
 
 ## 建置與排查封裝檔案
 
@@ -233,21 +184,18 @@ Get-ChildItem -Recurse dist | Where-Object FullName -match '\\(examples|tests)\\
 
 ## 測試
 
-瀏覽器播放已在 Windows 10、Chrome、Python 3.12、NiceGUI 3.10.0 和 FFmpeg 9.1 上驗證，涵蓋直接播放、雙音軌、章節、文字與 PGS 字幕，以及 MPEG-TS 跳轉。FFmpeg 測試也涵蓋 MP4、MKV、TS、M2TS 中 H.264 與 HEVC 的異常時間戳記修復。安裝後可執行以下離線測試。
+將 `ffmpeg` 和 `ffprobe` 加入 `PATH`。`component_smoke.py` 使用 Playwright Chromium。`subtitle_browser_smoke.py` 和 `download_smoke.py` 需要另外安裝 Google Chrome。
 
 ```sh
+python -m pip install ".[dev,demo]"
 python -m unittest discover -s tests
-```
-
-安裝 Chrome、FFmpeg 和 ffprobe 後，在儲存庫根目錄執行以下瀏覽器測試，驗證含字幕截圖、資訊面板拖曳、檔案增長與預先配置空間的偵測、跳轉及自動續播。
-
-```sh
+python tests/http_smoke.py
 python -m pip install ".[browser-tests]"
+python -m playwright install chromium
+python tests/component_smoke.py
 python tests/subtitle_browser_smoke.py
 python tests/download_smoke.py
 ```
-
-[basic.py](../examples/basic.py) · [advanced.py](../examples/advanced.py) · [MIT](../LICENSE)
 
 ## 贊助
 

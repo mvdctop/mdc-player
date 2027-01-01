@@ -1,16 +1,13 @@
-# MDC Player – 适用于 NiceGUI 的高级 Python 网页视频播放器
+# MDC Player · Web Components + Starlette
 
 [English](../README.md) · **简体中文** · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
-[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
+[![MDC Player v0.3.0](https://img.shields.io/badge/MDC%20Player-v0.3.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
-[![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![MIT](https://img.shields.io/badge/License-MIT-7651B5)](../LICENSE)
 
-MDC Player 可在 NiceGUI 应用中播放本地视频、切换音轨、显示内嵌字幕（包括 MKV 文件中的 PGS 图形字幕），并通过 FFmpeg 支持重封装和硬件编码。
-
-播放器可独立使用，提供章节跳转和自定义控制栏。浏览器兼容的视频可以直接播放。重封装和转码需要安装 FFmpeg 和 ffprobe。
+同一个 Web Component 可直接播放浏览器支持的 URL，也可连接 Starlette 媒体服务，使用 FFmpeg 转封装、转码、切换音轨和加载字幕。
 
 MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture) 的开源组件。
 
@@ -18,41 +15,26 @@ MDC Player 是 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Dat
 
 ## 快速开始
 
-使用 Python 3.12+。将浏览器支持的 `demo.mp4` 放到仓库根目录，在该目录执行以下命令。直接播放无需安装 FFmpeg。
+```html
+<script type="module" src="/assets/mdc-player.js"></script>
+<mdc-player src="/movies/demo.mp4" controls language="zh-Hans"></mdc-player>
+```
+
+[mdc-player.js](../src/mdc_player/frontend/mdc-player.js) · [static.html](../examples/static.html)
+
+播放中修改 `language` 会立即更新控件文案，保留播放进度、音轨和字幕选择。`muted` 属性、`player.muted` 和静音按钮同步，移除属性即可取消静音。
+
+在仓库根目录运行示例，打开 http://127.0.0.1:18081。仅供本机使用，请传入可信文件。
 
 ```sh
-python -m pip install .
-python examples/basic.py
+python -m pip install ".[demo]"
+python examples/demo_web.py --language zh-Hans "demo.mp4" "next.mkv"
 ```
-
-打开[示例页面](http://127.0.0.1:18081)。完整示例见 [basic.py](../examples/basic.py)。
-
-### 在 NiceGUI 中播放本地视频
-
-在 NiceGUI 异步回调中，向 `play()` 传入可信的本地文件路径、Windows UNC 路径、HTTP(S) 或 RTSP 地址。URL 请用字符串。相对路径从工作目录解析，运行服务的账户需有共享目录的读取权限。`ui.run()` 需设置 `storage_secret`。重复调用会复用并返回当前页面的播放器。处理用户输入时，请用 `MDCPlayer(allow_local=check)` 限制文件范围，并单独校验远程地址。
-
-```python
-from mdc_player import play
-
-async def start():
-    await play("demo.mp4")
-    # await play(r"\\nas\media\movie.mkv")
-    # await play("https://media.example/video.mp4", allow_remote=True)
-    # await play("rtsp://camera.example/live", allow_remote=True)
-```
-
-### Demo 界面语言
-
-网页版和原生窗口版默认使用英语。播放前可在下拉框中切换语言，也可通过 `--language` 指定。请在仓库根目录任选一条命令运行。原生窗口版需先执行 `python -m pip install ".[native]"`。从源码启动时，两个 Demo 都优先使用当前项目的 `src`。
 
 ```sh
-python examples/demo_web.py --language zh-Hans
-python examples/demo_native_window.py --language zh-Hans
+python -m pip install ".[native]"
+python examples/demo_native_window.py --language zh-Hans "demo.mp4"
 ```
-
-两个示例无需 FFmpeg 即可启动。`examples/test.mkv` 使用 MPEG-4 Part 2 视频，浏览器可能需要转码；回退播放需安装 `ffmpeg` 和 `ffprobe`。示例只供本机单用户使用：服务在探测前将界面输入限制在启动文件所在目录内（该目录不可用时使用工作目录）。不要部署为多人服务。远程地址只能在启动时指定。
-
-[播放格式](#播放格式与兼容性) · [硬件编码](#使用-ffmpeg-进行硬件编码) · [边下边播](#边下边播) · [音轨](#切换音轨与跳转章节) · [字幕](#字幕支持) · [快捷键](#快捷键) · [接入 NiceGUI](#接入-nicegui) · [构建](#构建与排查打包文件) · [验证](#验证) · [常见问题](#常见问题)
 
 ## 播放格式与兼容性
 
@@ -88,18 +70,7 @@ HEVC 支持情况取决于浏览器、操作系统和设备。
 
 ### 远程 URL、RTSP 与 `.strm`
 
-> 只允许可信来源。`allow_remote` 仅校验初始地址。请在网络层限制 FFmpeg 和 ffprobe 的出站连接，防止重定向或 DNS 变化使请求到达未授权目标。不支持带用户名或密码的 HTTP(S) 地址及远程播放列表。示例输入框会隐藏启动地址，但浏览器直接播放 HTTP(S) 媒体时仍能看到实际地址。
-
-远程源默认禁用。对单个可信地址，可使用 `await play(url, allow_remote=True)`，只放行当次调用；集成 `MDCPlayer` 时请配置 `allow_remote`（见「宿主配置」）。即使由浏览器直接播放，工具可用时服务端也会探测媒体。
-
-`MDCPlayer.open()` 也支持 `http://` 和 `https://` 媒体 URL。浏览器支持的 MP4、M4V 和 WebM 会直接播放；其他 HTTP 媒体通过 FFmpeg 读取。`rtsp://` 始终由 FFmpeg 重封装，RTSP 地址不会暴露给浏览器。
-
-用 `await player.open("camera.strm")` 打开 UTF-8 指针文件。首个非空、非注释行指定 URL 或本地文件。相对路径以每层指针所在目录为准。单个指针最大 64 KiB，最多 8 层，禁止循环引用。
-
-```text
-https://media.example/video.mp4
-```
-
+远程播放需要显式配置 allow_remote 和 FFmpeg。请在网络层限制出站访问及重定向。本地 .strm 指针逐层校验。
 
 ### 边下边播
 
@@ -117,7 +88,7 @@ https://media.example/video.mp4
 
 ```sh
 python tests/remux_smoke.py
-python examples/advanced.py
+python examples/demo_web.py demo.mkv
 ```
 
 播放生成的样片时，从第一条音轨切换到第二条，音调会从 440 Hz 升到 880 Hz。再从章节菜单跳到第二章。
@@ -135,21 +106,19 @@ python examples/advanced.py
 
 ### 显示 MKV 内嵌 PGS 字幕
 
-宿主通过 `open(..., subtitles=...)` 传入已选好的字幕轨。内嵌字幕的 `path` 填当前视频，`stream` 可使用从零开始的字幕相对序号。使用容器绝对流索引时需设置 `absolute_stream=True`。PGS 必须使用绝对流索引，并设置 `format="pgs"`。下例假设素材存在且内嵌字幕索引与示例相符。
+宿主通过 `register(..., subtitles=...)` 传入已选好的字幕轨。内嵌字幕的 `path` 填当前视频，`stream` 可使用从零开始的字幕相对序号。使用容器绝对流索引时需设置 `absolute_stream=True`。PGS 必须使用绝对流索引，并设置 `format="pgs"`。下例假设素材存在且内嵌字幕索引与示例相符。
 
 ```python
 from mdc_player import PlaybackSubtitle
 
-
-async def play_demo(player):
-    await player.open(
-        "demo.mkv",
-        subtitles=[
-            PlaybackSubtitle("demo.srt", "外挂 SRT"),
-            PlaybackSubtitle("demo.mkv", "内嵌文字", stream=0),
-            PlaybackSubtitle("demo.mkv", "PGS", stream=4, absolute_stream=True, format="pgs"),
-        ],
-    )
+handle = await server.register(
+    movie, owner=session_id, discover=False,
+    subtitles=[
+        PlaybackSubtitle(sidecar, "SRT"),
+        PlaybackSubtitle(movie, "Text", stream=0),
+        PlaybackSubtitle(movie, "PGS", stream=4, absolute_stream=True, format="pgs"),
+    ],
+)
 ```
 
 ## 快捷键
@@ -168,63 +137,38 @@ async def play_demo(player):
 | `Z` / `X` | 减少或增加 0.1 秒字幕延迟 |
 | `I` | 打开或关闭设置 |
 | `D` | 打开或关闭实时流信息 |
-| `P` / `N` | 播放上一集或下一集，需宿主提供对应回调 |
-| `Esc` | 退出全屏或关闭播放器 |
+| `P` / `N` | 上一集 / 下一集 (`previous` → `mdcprevious`, `next` → `mdcnext`) |
+| `Esc` | 退出全屏或关闭播放器 (`closable` → `mdcclose`) |
 
-右键可复制画面或播放时间。剪贴板需要 HTTPS 或 localhost 环境。截图需要 FFmpeg，最大分辨率为 1920 × 1080。
+右键可复制画面或播放时间。剪贴板需要 HTTPS 或 localhost 环境。原生模式使用 Canvas 按原始分辨率截取同源视频，跨域视频可能无法截图。MDC 模式使用 FFmpeg 截图，最大分辨率为 1920 × 1080。
 
 ### 实时流信息
 
-传输速率（MB/s）只统计服务端发送的数据，不含远程直接播放流量。视频码率（Mb/s）由浏览器估算。
+传输速率（MB/s）统计媒体服务端发送的数据。视频码率（Mb/s）由浏览器估算。
 
-## 接入 NiceGUI
+## HTTP API · ASGI
 
-每页创建一个播放器。默认拒绝本地文件和远程地址。同步回调 `allow_local(path)` 仅在允许访问时返回 `True`。解析前的绝对路径和解析后的真实路径都要通过检查，指针和字幕也一样。回调会在工作线程和事件循环中执行，请避免阻塞。远程地址使用 `allow_remote` 授权。
-
-`await player.track_counts(media)` 返回 `(音轨数, 字幕轨数)`。远程媒体或无法探测时返回 `None`。轨道统计、字幕探测和 `open()` 共用同一个 `ResolvedMedia`。
+在宿主应用挂载 MediaServer。校验会话权限后注册文件，为 handle.url 补上公开挂载前缀，关闭时撤销授权。
 
 ```python
-from pathlib import Path
-from secrets import token_urlsafe
+from mdc_player import MediaServer
 
-from nicegui import ui
-from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware, find_ffmpeg_tools
+server = MediaServer(resolve_owner=resolve_owner, allow_local=policy)
+app.mount("/player", server)
 
-
-@ui.page("/")
-def index():
-    ffmpeg, ffprobe = find_ffmpeg_tools()
-    folder = Path.cwd().resolve()
-    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder), ffmpeg=ffmpeg, ffprobe=ffprobe)
-
-    async def play():
-        media = await player.resolve_media("demo.mp4")
-        tracks = await player.embedded_subtitles(media)
-        player.set_subtitle_scale(100)
-        await player.open(media, title="Demo", subtitles=tracks)
-
-    ui.button("Play", on_click=play)
-    ui.button("Close", on_click=player.close)
-
-
-ui.run(
-    host="127.0.0.1",
-    storage_secret=token_urlsafe(),
-    gzip_middleware_factory=PlayerAwareGZipMiddleware,
-)
+async def open_movie(movie, session_id):
+    handle = await server.register(movie, owner=session_id)
+    return handle, "/player/" + handle.url
 ```
 
-### 宿主配置
+```html
+<script type="module" src="/player/mdc-player.js"></script>
+<mdc-player provider="mdc" src="/player/v1/media/abc123" controls></mdc-player>
+```
 
-- **媒体与会话范围。** 使用私密的 `storage_secret` 为浏览器会话签名。处理不可信路径时，仅允许访问`allow_local` 授权的文件，同一浏览器会话内的标签页可共享有效媒体地址。切换文件或关闭播放器后，旧媒体和 PGS 地址失效。用 `PlayerAwareGZipMiddleware` 避免对播放器输出的媒体流执行 GZip 压缩。
-- **相邻集。** 在 `open()` 中传入无参数的 `previous` 和 `following` 回调，支持同步或异步函数。播放器仅显示已配置回调的入口。
-- **文案、偏好与全屏。** 传入 `language="en"`、`"zh-Hans"`、`"zh-Hant"`、`"ja"`、`"ko"` 或 `"es"`，即可使用内置的英语、简体中文、繁体中文、日语、韩语或西班牙语文案。`translate(key)` 仍可用于覆盖单个文案，并以所选语言作为回退。用 `subtitle_font_scale` 恢复初始字号，用 `on_subtitle_font_scale(percent)` 保存调整。默认使用浏览器全屏，原生窗口宿主可以通过 `on_fullscreen(enabled)` 管理窗口全屏。 调用 `player.set_language("zh-Hans")` 后，下次 `open()` 会使用简体中文，并保留自定义翻译。
+每个新句柄都要先请求 `GET info`，确认 `remux=true` 后再请求 `GET stream`。提前请求流会返回 HTTP 410。组件会自动处理这一顺序。
 
-修改本地授权范围后调用 `player.refresh_permissions()`。已解析的对象会失效，播放器会关闭失去授权的视频并移除失去授权的字幕。撤销远程播放请调用 `await player.close()`。
-
-`MDCPlayer(allow_remote=check)` 接受同步或异步函数，参数是初始 HTTP(S) 或 RTSP 地址，包括从指针文件解析出的地址。只有返回 `True` 才放行。省略回调时默认拒绝远程播放。重定向和嵌套资源仍需宿主单独限制出站访问。HTTP(S) 探测结果缓存 60 秒，RTSP 不跨会话缓存。
-
-通过 `from mdc_player import set_remux_limit` 导入后，调用 `set_remux_limit(4)` 将整个进程的并发重封装数限制在 4 个。超额请求返回 HTTP 503，已有流继续播放。`set_remux_limit(None)` 恢复默认的不限并发。探测、截图和字幕提取不计入此限制。
+`await server.revoke(handle)` · [Starlette](../examples/starlette_demo.py)
 
 ## 构建与排查打包文件
 
@@ -257,21 +201,18 @@ Get-ChildItem -Recurse dist | Where-Object FullName -match '\\(examples|tests)\\
 
 ## 验证
 
-浏览器播放已在 Windows 10、Chrome、Python 3.12、NiceGUI 3.10.0 和 FFmpeg 9.1 环境下验证，覆盖直接播放、双音轨、章节、文字与 PGS 字幕，以及 MPEG-TS 跳转。FFmpeg 测试还覆盖 MP4、MKV、TS 和 M2TS 中的 H.264、HEVC 异常时间戳修复。安装后可运行以下离线测试。
+将 `ffmpeg` 和 `ffprobe` 加入 `PATH`。`component_smoke.py` 使用 Playwright Chromium。`subtitle_browser_smoke.py` 和 `download_smoke.py` 需要单独安装 Google Chrome。
 
 ```sh
+python -m pip install ".[dev,demo]"
 python -m unittest discover -s tests
-```
-
-安装 Chrome、FFmpeg 和 ffprobe 后，在仓库根目录运行以下浏览器测试，验证带字幕截图、信息面板拖动、增长文件和预分配文件的检测、跳转与自动续播。
-
-```sh
+python tests/http_smoke.py
 python -m pip install ".[browser-tests]"
+python -m playwright install chromium
+python tests/component_smoke.py
 python tests/subtitle_browser_smoke.py
 python tests/download_smoke.py
 ```
-
-[basic.py](../examples/basic.py) · [advanced.py](../examples/advanced.py) · [MIT](../LICENSE)
 
 ## 赞助
 
@@ -279,18 +220,6 @@ python tests/download_smoke.py
 
 ## 常见问题
 
-### 怎么在 NiceGUI 应用中播放本地视频？
-
-安装 MDC Player 后，在 NiceGUI 的异步回调中把文件路径传给 `play()`。文件须位于服务端，也可以使用服务端能读取的 Windows UNC 路径。见[快速开始](#快速开始)。
-
 ### 播放 MKV 文件时能避免重新编码视频吗？
 
 可以，前提是浏览器支持原视频编码。FFmpeg 可以在重封装时直接复制视频流，音频仍可能需要转换。见[播放格式与兼容性](#播放格式与兼容性)。
-
-### 怎么在 NiceGUI 中显示 PGS 字幕？
-
-对于 MKV 内嵌的 PGS 字幕，将视频路径和字幕轨的绝对流索引传给 `PlaybackSubtitle`，并设置 `absolute_stream=True` 和 `format="pgs"`。FFmpeg 会提取图形字幕。见[字幕支持](#字幕支持)。
-
-### 远程视频流支持 GPU 转码吗？
-
-不支持。只有完整的本地文件可以转码，每个服务进程最多同时转码一路视频。视频解码由 CPU 完成。

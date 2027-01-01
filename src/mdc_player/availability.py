@@ -167,7 +167,15 @@ class Availability:
             if self.failures >= 3:
                 self.invalid = True
         finally:
-            self.next_check = time.monotonic() + .85
+            # Catch up to already written data promptly. Once we hit a hole,
+            # limit repeat reads, especially on a stalled network share.
+            interval = .85
+            if self.mp4 and not self.failures:
+                if self.mp4.scanning:
+                    interval = .15
+                elif time.monotonic() - self.last_change < 10:
+                    interval = .45
+            self.next_check = time.monotonic() + interval
             self.pending = None
 
     def snapshot(self):

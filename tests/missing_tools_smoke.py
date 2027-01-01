@@ -12,10 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def serve(port, mode):
-    from unittest.mock import patch
-
-    from demo_page import demo_page
-    from nicegui import ui
+    import uvicorn
+    from starlette_demo import create_app
 
     from mdc_player.tools import find_tool
 
@@ -28,12 +26,8 @@ def serve(port, mode):
             raise RuntimeError("The ffmpeg-only test requires ffprobe")
         return value
 
-    @ui.page("/")
-    def index():
-        with patch("demo_page.find_tool", side_effect=tools):
-            demo_page(str(ROOT / "examples" / "test.mkv"), "en")
-
-    ui.run(host="127.0.0.1", port=port, show=False, reload=False, storage_secret="smoke-test")
+    app = create_app([ROOT / "examples" / "test.mkv"], ffmpeg=tools("ffmpeg"), ffprobe=tools("ffprobe"))
+    uvicorn.run(app, host="127.0.0.1", port=port)
 
 
 def main():
@@ -59,7 +53,7 @@ def main():
                     errors = []
                     page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{port}")
-                    with page.expect_response(lambda response: response.url.endswith("?probe")) as probe:
+                    with page.expect_response(lambda response: response.url.endswith("/info")) as probe:
                         page.get_by_role("button", name="Play", exact=True).click()
                     result = probe.value.json()
                     assert result["missing"] is True, result

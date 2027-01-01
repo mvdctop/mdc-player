@@ -1,18 +1,973 @@
-function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0) {
-    const root = document.getElementById(id);
-    const video = root?.querySelector('video');
-    let stopped = false;
-    if (!video && attempts < 60) {
-        requestAnimationFrame(() => initialize(id, mediaPath, direct, labels, subtitleLabels, attempts + 1));
+const version = "0.3.0";
+const aliases = {"en": "en", "en-us": "en", "en-gb": "en", "zh-hans": "zh-hans", "zh-cn": "zh-hans", "zh-sg": "zh-hans", "zh-hant": "zh-hant", "zh-tw": "zh-hant", "zh-hk": "zh-hant", "ja": "ja", "ko": "ko", "es": "es", "es-es": "es"};
+const translations = {
+    "en": {
+        "downloading": "Downloading",
+        "waitDownload": "Waiting for downloaded data…",
+        "playable": "Playable to",
+        "unavailable": "Not downloaded yet",
+        "stalled": "Download stalled",
+        "paused": "Paused",
+        "ended": "Ended",
+        "stats": "Live stream stats",
+        "copyFrame": "Copy video frame",
+        "copySubFrame": "Copy frame with subtitles",
+        "copyTime": "Copy playback time",
+        "copyStats": "Copy stats",
+        "transfer": "Transfer rate",
+        "videoRate": "Video bitrate ≈",
+        "display": "Display",
+        "fps": "Presented FPS",
+        "dropped": "Dropped / total",
+        "decode": "Decode time",
+        "buffer": "Buffer ahead",
+        "status": "Status",
+        "playing": "Playing",
+        "waiting": "Buffering",
+        "copied": "Copied",
+        "copyFailed": "Copy failed",
+        "sourceFps": "Source FPS",
+        "close": "Close",
+        "play": "Play",
+        "pause": "Pause",
+        "seek": "Position",
+        "elapsed": "Elapsed",
+        "seeking": "Seeking…",
+        "reading": "Reading media…",
+        "repairPts": "Repaired video timestamps",
+        "volume": "Volume",
+        "fullscreen": "Fullscreen",
+        "pictureInPicture": "Picture-in-Picture",
+        "previousEpisode": "Previous episode",
+        "nextEpisode": "Next episode",
+        "subtitles": "Subtitles",
+        "subtitleOff": "Off",
+        "subtitleLoading": "Loading subtitles…",
+        "subtitleFailed": "Could not load subtitles.",
+        "subtitleMissing": "Subtitle extraction requires FFmpeg.",
+        "settings": "Settings",
+        "speed": "Playback speed",
+        "stream": "Stream",
+        "video": "Video",
+        "direct": "Direct",
+        "remux": "Remux",
+        "convert": "Audio conversion",
+        "cpuTranscode": "CPU transcoding",
+        "gpuTranscode": "GPU transcoding",
+        "audio": "Audio",
+        "chapters": "Chapter",
+        "offset": "Subtitle delay (seconds)",
+        "unsupported": "The browser may not support these codecs.",
+        "missing": "FFmpeg or ffprobe is unavailable. Install or configure FFmpeg to play this file.",
+        "failed": "Playback failed. Check browser codec support and file availability.",
+        "subtitle_size": "Subtitle size (%)"
+    },
+    "zh-hans": {
+        "downloading": "下载中",
+        "waitDownload": "正在等待下载数据…",
+        "playable": "可播放至",
+        "unavailable": "该位置尚未下载",
+        "stalled": "下载暂无进展",
+        "paused": "已暂停",
+        "ended": "播放结束",
+        "stats": "实时流信息",
+        "copyFrame": "复制视频截图",
+        "copySubFrame": "复制带字幕截图",
+        "copyTime": "复制当前播放时间",
+        "copyStats": "复制流信息",
+        "transfer": "实时传输速率",
+        "videoRate": "视频码率 ≈",
+        "display": "显示尺寸",
+        "fps": "实时帧率",
+        "dropped": "丢帧 / 总帧",
+        "decode": "解码耗时",
+        "buffer": "前向缓冲",
+        "status": "播放状态",
+        "playing": "播放中",
+        "waiting": "缓冲中",
+        "copied": "已复制",
+        "copyFailed": "复制失败",
+        "sourceFps": "源帧率",
+        "close": "关闭",
+        "play": "播放",
+        "pause": "暂停",
+        "seek": "位置",
+        "elapsed": "已播放",
+        "seeking": "定位中…",
+        "reading": "正在读取媒体…",
+        "repairPts": "已修复视频时间戳",
+        "volume": "音量",
+        "fullscreen": "全屏",
+        "pictureInPicture": "画中画",
+        "previousEpisode": "上一集",
+        "nextEpisode": "下一集",
+        "subtitles": "字幕",
+        "subtitleOff": "关闭",
+        "subtitleLoading": "正在加载字幕…",
+        "subtitleFailed": "字幕加载失败。",
+        "subtitleMissing": "字幕提取需要 FFmpeg。",
+        "settings": "设置",
+        "speed": "播放速度",
+        "stream": "流",
+        "video": "视频",
+        "direct": "直接播放",
+        "remux": "封装转换",
+        "convert": "音频转换",
+        "cpuTranscode": "CPU 实时转码",
+        "gpuTranscode": "GPU 硬件转码",
+        "audio": "音频",
+        "chapters": "章节",
+        "offset": "字幕延迟（秒）",
+        "unsupported": "浏览器可能不支持这些编码格式。",
+        "missing": "未找到 FFmpeg 或 ffprobe。请安装或配置 FFmpeg 后重试。",
+        "failed": "播放失败。请检查浏览器编码支持和文件是否可用。",
+        "subtitle_size": "字幕大小（%）"
+    },
+    "zh-hant": {
+        "downloading": "下載中",
+        "waitDownload": "正在等待下載資料…",
+        "playable": "可播放至",
+        "unavailable": "該位置尚未下載",
+        "stalled": "下載暫無進展",
+        "paused": "已暫停",
+        "ended": "播放結束",
+        "stats": "即時串流資訊",
+        "copyFrame": "複製影片截圖",
+        "copySubFrame": "複製含字幕的截圖",
+        "copyTime": "複製目前播放時間",
+        "copyStats": "複製串流資訊",
+        "transfer": "即時傳輸速率",
+        "videoRate": "影片位元率 ≈",
+        "display": "顯示尺寸",
+        "fps": "即時幀率",
+        "dropped": "掉幀 / 總幀",
+        "decode": "解碼耗時",
+        "buffer": "前向緩衝",
+        "status": "播放狀態",
+        "playing": "播放中",
+        "waiting": "緩衝中",
+        "copied": "已複製",
+        "copyFailed": "複製失敗",
+        "sourceFps": "來源幀率",
+        "close": "關閉",
+        "play": "播放",
+        "pause": "暫停",
+        "seek": "位置",
+        "elapsed": "已播放",
+        "seeking": "定位中…",
+        "reading": "正在讀取媒體…",
+        "repairPts": "已修復影片時間戳",
+        "volume": "音量",
+        "fullscreen": "全螢幕",
+        "pictureInPicture": "子母畫面",
+        "previousEpisode": "上一集",
+        "nextEpisode": "下一集",
+        "subtitles": "字幕",
+        "subtitleOff": "關閉",
+        "subtitleLoading": "正在載入字幕…",
+        "subtitleFailed": "字幕載入失敗。",
+        "subtitleMissing": "字幕擷取需要 FFmpeg。",
+        "settings": "設定",
+        "speed": "播放速度",
+        "stream": "串流",
+        "video": "影片",
+        "direct": "直接播放",
+        "remux": "封裝轉換",
+        "convert": "音訊轉換",
+        "cpuTranscode": "CPU 即時轉碼",
+        "gpuTranscode": "GPU 硬體轉碼",
+        "audio": "音訊",
+        "chapters": "章節",
+        "offset": "字幕延遲（秒）",
+        "unsupported": "瀏覽器可能不支援這些編碼格式。",
+        "missing": "找不到 FFmpeg 或 ffprobe。請安裝或設定 FFmpeg 後重試。",
+        "failed": "播放失敗。請檢查瀏覽器編碼支援和檔案是否可用。",
+        "subtitle_size": "字幕大小（%）"
+    },
+    "ja": {
+        "downloading": "ダウンロード中",
+        "waitDownload": "データのダウンロード待ち…",
+        "playable": "再生可能な位置",
+        "unavailable": "未ダウンロードの位置です",
+        "stalled": "ダウンロード停止中",
+        "paused": "一時停止中",
+        "ended": "再生終了",
+        "stats": "ストリーム統計",
+        "copyFrame": "映像をコピー",
+        "copySubFrame": "字幕付きの映像をコピー",
+        "copyTime": "現在の再生時間をコピー",
+        "copyStats": "統計をコピー",
+        "transfer": "転送速度",
+        "videoRate": "映像ビットレート ≈",
+        "display": "表示サイズ",
+        "fps": "表示 FPS",
+        "dropped": "ドロップ / 合計",
+        "decode": "デコード時間",
+        "buffer": "バッファ",
+        "status": "状態",
+        "playing": "再生中",
+        "waiting": "バッファ中",
+        "copied": "コピー済み",
+        "copyFailed": "コピー失敗",
+        "sourceFps": "元の FPS",
+        "close": "閉じる",
+        "play": "再生",
+        "pause": "一時停止",
+        "seek": "位置",
+        "elapsed": "経過時間",
+        "seeking": "シーク中…",
+        "reading": "メディアを読み込み中…",
+        "repairPts": "動画タイムスタンプを修復しました",
+        "volume": "音量",
+        "fullscreen": "全画面",
+        "pictureInPicture": "ピクチャー イン ピクチャー",
+        "previousEpisode": "前のエピソード",
+        "nextEpisode": "次のエピソード",
+        "subtitles": "字幕",
+        "subtitleOff": "オフ",
+        "subtitleLoading": "字幕を読み込み中…",
+        "subtitleFailed": "字幕を読み込めませんでした。",
+        "subtitleMissing": "字幕の抽出には FFmpeg が必要です。",
+        "settings": "設定",
+        "speed": "再生速度",
+        "stream": "ストリーム",
+        "video": "動画",
+        "direct": "直接再生",
+        "remux": "再多重化",
+        "convert": "音声変換",
+        "cpuTranscode": "CPU トランスコード",
+        "gpuTranscode": "GPU トランスコード",
+        "audio": "音声",
+        "chapters": "チャプター",
+        "offset": "字幕の遅延（秒）",
+        "unsupported": "ブラウザがこれらのコーデックに対応していない可能性があります。",
+        "missing": "FFmpeg または ffprobe が見つかりません。FFmpeg をインストールまたは設定してから再試行してください。",
+        "failed": "再生に失敗しました。ブラウザのコーデック対応とファイルを確認してください。",
+        "subtitle_size": "字幕サイズ（%）"
+    },
+    "ko": {
+        "downloading": "다운로드 중",
+        "waitDownload": "데이터 다운로드 대기 중…",
+        "playable": "재생 가능 위치",
+        "unavailable": "아직 다운로드되지 않은 위치입니다",
+        "stalled": "다운로드 정체",
+        "paused": "일시 정지됨",
+        "ended": "재생 종료",
+        "stats": "실시간 스트림 정보",
+        "copyFrame": "영상 화면 복사",
+        "copySubFrame": "자막 포함 화면 복사",
+        "copyTime": "현재 재생 시간 복사",
+        "copyStats": "정보 복사",
+        "transfer": "전송 속도",
+        "videoRate": "영상 비트레이트 ≈",
+        "display": "표시 크기",
+        "fps": "표시 FPS",
+        "dropped": "누락 / 전체",
+        "decode": "디코딩 시간",
+        "buffer": "버퍼",
+        "status": "상태",
+        "playing": "재생 중",
+        "waiting": "버퍼링 중",
+        "copied": "복사됨",
+        "copyFailed": "복사 실패",
+        "sourceFps": "원본 FPS",
+        "close": "닫기",
+        "play": "재생",
+        "pause": "일시정지",
+        "seek": "위치",
+        "elapsed": "경과 시간",
+        "seeking": "탐색 중…",
+        "reading": "미디어를 읽는 중…",
+        "repairPts": "동영상 타임스탬프를 복구했습니다",
+        "volume": "볼륨",
+        "fullscreen": "전체 화면",
+        "pictureInPicture": "화면 속 화면",
+        "previousEpisode": "이전 에피소드",
+        "nextEpisode": "다음 에피소드",
+        "subtitles": "자막",
+        "subtitleOff": "끔",
+        "subtitleLoading": "자막을 불러오는 중…",
+        "subtitleFailed": "자막을 불러오지 못했습니다.",
+        "subtitleMissing": "자막 추출에는 FFmpeg가 필요합니다.",
+        "settings": "설정",
+        "speed": "재생 속도",
+        "stream": "스트림",
+        "video": "동영상",
+        "direct": "직접 재생",
+        "remux": "리먹스",
+        "convert": "오디오 변환",
+        "cpuTranscode": "CPU 실시간 트랜스코딩",
+        "gpuTranscode": "GPU 하드웨어 트랜스코딩",
+        "audio": "오디오",
+        "chapters": "챕터",
+        "offset": "자막 지연(초)",
+        "unsupported": "브라우저가 이 코덱을 지원하지 않을 수 있습니다.",
+        "missing": "FFmpeg 또는 ffprobe를 찾을 수 없습니다. FFmpeg를 설치하거나 설정한 뒤 다시 시도하세요.",
+        "failed": "재생에 실패했습니다. 브라우저 코덱 지원과 파일을 확인하세요.",
+        "subtitle_size": "자막 크기(%)"
+    },
+    "es": {
+        "downloading": "Descargando",
+        "waitDownload": "Esperando más datos…",
+        "playable": "Reproducible hasta",
+        "unavailable": "Posición aún no descargada",
+        "stalled": "Descarga sin avance",
+        "paused": "En pausa",
+        "ended": "Finalizado",
+        "stats": "Estadísticas en vivo",
+        "copyFrame": "Copiar fotograma",
+        "copySubFrame": "Copiar fotograma con subtítulos",
+        "copyTime": "Copiar tiempo de reproducción",
+        "copyStats": "Copiar datos",
+        "transfer": "Transferencia",
+        "videoRate": "Bitrate de vídeo ≈",
+        "display": "Pantalla",
+        "fps": "FPS actuales",
+        "dropped": "Perdidos / total",
+        "decode": "Decodificación",
+        "buffer": "Búfer",
+        "status": "Estado",
+        "playing": "Reproduciendo",
+        "waiting": "Cargando",
+        "copied": "Copiado",
+        "copyFailed": "Error al copiar",
+        "sourceFps": "FPS de origen",
+        "close": "Cerrar",
+        "play": "Reproducir",
+        "pause": "Pausar",
+        "seek": "Posición",
+        "elapsed": "Transcurrido",
+        "seeking": "Buscando…",
+        "reading": "Leyendo multimedia…",
+        "repairPts": "Marcas de tiempo de vídeo reparadas",
+        "volume": "Volumen",
+        "fullscreen": "Pantalla completa",
+        "pictureInPicture": "Imagen en imagen",
+        "previousEpisode": "Episodio anterior",
+        "nextEpisode": "Episodio siguiente",
+        "subtitles": "Subtítulos",
+        "subtitleOff": "Desactivados",
+        "subtitleLoading": "Cargando subtítulos…",
+        "subtitleFailed": "No se pudieron cargar los subtítulos.",
+        "subtitleMissing": "La extracción de subtítulos requiere FFmpeg.",
+        "settings": "Configuración",
+        "speed": "Velocidad de reproducción",
+        "stream": "Flujo",
+        "video": "Vídeo",
+        "direct": "Directo",
+        "remux": "Remultiplexar",
+        "convert": "Conversión de audio",
+        "cpuTranscode": "Transcodificación por CPU",
+        "gpuTranscode": "Transcodificación por GPU",
+        "audio": "Audio",
+        "chapters": "Capítulo",
+        "offset": "Retraso de subtítulos (segundos)",
+        "unsupported": "Es posible que el navegador no admita estos códecs.",
+        "missing": "No se encuentra FFmpeg o ffprobe. Instala o configura FFmpeg y vuelve a intentarlo.",
+        "failed": "La reproducción falló. Comprueba la compatibilidad de códecs del navegador y el archivo.",
+        "subtitle_size": "Tamaño de subtítulos (%)"
+    }
+};
+const styles = String.raw`
+.mdc-video-player video::cue, .mdc-video-text-subtitles {
+    font-family: inherit;
+    font-size: 1.5rem;
+    color: white;
+    background-color: transparent;
+    text-shadow: -3px 0 0 black, 3px 0 0 black, 0 -3px 0 black, 0 3px 0 black,
+                 -2px -2px 0 black, 2px -2px 0 black,
+                 -2px 2px 0 black, 2px 2px 0 black, 0 0 3px black;
+}
+.mdc-video-player video.mdc-plain-subtitles::cue, .mdc-video-text-subtitles {
+    text-shadow: -2px 0 black, 2px 0 black, 0 -2px black, 0 2px black,
+                 -1.4px -1.4px black, 1.4px -1.4px black,
+                 -1.4px 1.4px black, 1.4px 1.4px black;
+}
+.mdc-video-text-subtitles {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    box-sizing: border-box;
+    padding-inline: 4%;
+    pointer-events: none;
+    text-align: center;
+    line-height: 1.25;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.mdc-video-player video::-webkit-media-text-track-display {
+    background-color: transparent;
+}
+.mdc-video-player :is(.mdc-video-titlebar, .mdc-video-controls) {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s ease;
+    color: white;
+}
+/* Keep the bar filter off the ancestor of the settings and speed popups. */
+.mdc-video-player :is(.mdc-video-titlebar, .mdc-video-controls)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+}
+.mdc-video-player .mdc-video-titlebar::before {
+    bottom: auto;
+    height: max(100%, 96px);
+    background: linear-gradient(to bottom, rgba(0, 0, 0, .65), transparent);
+}
+.mdc-video-player:not(.mdc-compact) .mdc-video-controls::before {
+    top: auto;
+    height: max(100%, 120px);
+    background: linear-gradient(to top, rgba(0, 0, 0, .8), transparent);
+}
+.mdc-video-player.mdc-controls-visible :is(.mdc-video-titlebar, .mdc-video-controls) {
+    opacity: 1;
+    pointer-events: auto;
+}
+.mdc-video-player .mdc-video-viewport {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    overflow: hidden;
+    z-index: 0;
+}
+.mdc-video-player video {
+    display: block;
+    object-fit: contain;
+}
+.mdc-video-seek-loading:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    background: black;
+}
+.mdc-video-seek-loading canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0.85;
+}
+.mdc-video-seek-loading::before {
+    position: relative;
+    z-index: 1;
+    content: '';
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 3px solid #666;
+    border-top-color: white;
+    border-radius: 50%;
+    animation: mdc-video-spin 0.8s linear infinite;
+}
+@keyframes mdc-video-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .mdc-video-seek-loading::before { animation: none; }
+}
+.mdc-video-pgs {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    overflow: hidden;
+    pointer-events: none;
+}
+.mdc-video-pgs img {
+    position: absolute;
+    max-width: none;
+}
+/* Size the video to the full window so toggling the controls never resizes it. */
+.mdc-video-player.mdc-native-player {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    isolation: isolate;
+}
+.mdc-native-player:not(.mdc-controls-visible) :is(.mdc-video-titlebar, .mdc-video-controls) {
+    display: none;
+}
+.mdc-video-player:not(.mdc-controls-visible) { cursor: none; }
+.mdc-video-controls {
+    position: absolute; bottom: 0; left: 0; right: 0; z-index: 10;
+    display: flex; flex-direction: column; gap: 8px; padding: 12px;
+}
+.mdc-video-buttons { display: flex; align-items: center; gap: 8px; width: 100%; }
+.mdc-video-controls button {
+    display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; min-width: 36px; min-height: 36px;
+    font-size: 14px; padding: 0; flex-shrink: 0;
+    background: transparent; color: white; border: 0; cursor: pointer;
+}
+.mdc-video-controls button svg { width: 1.715em; height: 1.715em; }
+.mdc-video-rate {
+    position: relative; display: flex; flex: none; align-items: center;
+}
+.mdc-video-rate-label {
+    color: white; font-size: 16px; line-height: 1; font-variant-numeric: tabular-nums;
+    text-align: center; white-space: nowrap; pointer-events: none;
+}
+.mdc-video-rate-popup {
+    position: absolute; z-index: 30; right: -64px; bottom: calc(100% + 28px);
+    width: min(240px, 80vw); box-sizing: border-box; padding: 10px 14px 9px;
+    border-radius: 6px; background: linear-gradient(to top, #000d, #0009);
+}
+.mdc-video-rate-slider {
+    display: block; width: 100%; height: 18px; margin: 0; padding: 0;
+    appearance: none; background: transparent; border: 0; cursor: pointer;
+}
+.mdc-rate-ticks {
+    display: flex; justify-content: space-between; margin: 0 6px; height: 23px;
+    font: 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.mdc-rate-ticks span {
+    width: 0; display: flex; flex-direction: column; align-items: center;
+    gap: 4px; color: #fffd;
+}
+.mdc-rate-ticks span::before { content: ""; width: 1px; height: 6px; background: currentColor; }
+.mdc-rate-ticks span:empty::before { height: 3px; opacity: .6; }
+.mdc-rate-ticks .active { color: var(--mdc-blue); font-weight: 600; }
+.mdc-video-rate-slider::-webkit-slider-runnable-track {
+      height: 4px; border-radius: 2px;
+      background: linear-gradient(to right, var(--mdc-blue) var(--rate-progress, 20%),
+          #666 var(--rate-progress, 20%));
+  }
+.mdc-video-rate-slider::-webkit-slider-thumb {
+      appearance: none; -webkit-appearance: none;
+      width: 12px; height: 12px; margin-top: -4px;
+      border: 0; border-radius: 50%; background: var(--mdc-blue);
+  }
+.mdc-video-rate-slider::-moz-range-track {
+      height: 4px; border: 0; border-radius: 2px; background: #666;
+  }
+.mdc-video-rate-slider::-moz-range-progress {
+      height: 4px; border: 0; border-radius: 2px; background: var(--mdc-blue);
+  }
+.mdc-video-rate-slider::-moz-range-thumb {
+      width: 12px; height: 12px; border: 0; border-radius: 50%;
+      background: var(--mdc-blue); cursor: pointer;
+  }
+.mdc-video-rate-slider:focus-visible { outline: 1px solid #5898d4; outline-offset: 3px; }
+.mdc-video-controls {
+    --mdc-blue: #409EFF;
+    --mdc-buffered: rgba(64, 158, 255, 0.40);
+    --mdc-unbuffered: rgba(255, 255, 255, 0.15);
+    --mdc-divider: rgba(255, 255, 255, 0.30);
+}
+.mdc-video-seek {
+    display: block; width: 100%; min-width: 0;
+    /* The played prefix covers availability gaps, regardless of their cause. */
+    --track: linear-gradient(to right,
+        var(--mdc-blue) 0% var(--seek-progress, 0%),
+        transparent var(--seek-progress, 0%)),
+        var(--range-track, linear-gradient(to right,
+            var(--mdc-buffered) 0% var(--available-end, 0%),
+            var(--mdc-unbuffered) var(--available-end, 0%)));
+}
+.mdc-video-volume {
+    --track: linear-gradient(to right, var(--mdc-blue) var(--volume-progress, 100%),
+        rgba(255, 255, 255, 0.20) var(--volume-progress, 100%));
+}
+.mdc-video-controls .mdc-mute { color: #FFFFFF; }
+:is(.mdc-video-seek, .mdc-video-volume) {
+    margin: 0; appearance: none; -webkit-appearance: none; height: 18px;
+    background: transparent; cursor: pointer; accent-color: var(--mdc-blue);
+}
+:is(.mdc-video-seek, .mdc-video-volume)::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px; background: var(--track);
+}
+:is(.mdc-video-seek, .mdc-video-volume)::-webkit-slider-thumb {
+    appearance: none; -webkit-appearance: none; width: 12px; height: 12px;
+    margin-top: -4px; border: 0; border-radius: 50%; background: var(--mdc-blue);
+}
+:is(.mdc-video-seek, .mdc-video-volume)::-moz-range-track {
+    height: 4px; border-radius: 2px; background: var(--track);
+}
+:is(.mdc-video-seek, .mdc-video-volume)::-moz-range-progress { background: transparent; }
+:is(.mdc-video-seek, .mdc-video-volume)::-moz-range-thumb {
+    width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--mdc-blue);
+}
+.mdc-video-volume { width: 80px; }
+@media (min-width: 601px) {
+    .mdc-video-volume + button[data-icon=picture_in_picture] { margin-inline-start: 12px; }
+}
+.mdc-player-panel.mdc-playback-menu {
+    bottom: 100%; right: 12px; box-sizing: border-box;
+    width: max-content; max-width: min(44rem, calc(100% - 24px));
+    max-height: max(5rem, calc(100dvh - 160px));
+    overflow-x: hidden;
+}
+.mdc-playback-menu > :is(div, label) { padding-block: 3px; }
+.mdc-playback-menu > * { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.mdc-playback-menu [hidden], .mdc-playback-menu div:empty { display: none; }
+.mdc-stream-header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+}
+.mdc-stream-actions {
+    display: inline-flex; align-items: center; gap: 4px;
+    margin-inline-start: auto; min-width: 0; max-width: 100%;
+}
+.mdc-stream-header .mdc-change-mode:not([hidden]) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    box-sizing: border-box; width: max-content; min-width: 0; max-width: 100%;
+    height: auto; min-height: 28px; flex-shrink: 1; padding: 3px 8px;
+    color: #9ecbff; background: transparent; border: 0;
+    border-radius: 6px; font: inherit; cursor: pointer;
+}
+.mdc-stream-header button > span:first-child { flex: none; }
+.mdc-stream-header button > span:last-child { min-width: 0; }
+.mdc-stream-header button svg { display: block; width: 18px; height: 18px; }
+.mdc-stream-header button:is(:hover, :focus-visible) { color: #d1e7ff; }
+.mdc-playback-menu > label:nth-child(1 of label:not([hidden])) {
+    border-top: 1px solid rgba(255, 255, 255, 0.10); padding-top: 7px; margin-top: 5px;
+}
+.mdc-playback-menu label:not([hidden]) {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.mdc-playback-menu label > span { color: #bdcad9; }
+.mdc-playback-menu select, .mdc-playback-menu input {
+    color: white; background: #30343b; padding: 6px 8px; border: 0; outline: 0; border-radius: 5px;
+    box-sizing: border-box; min-width: 0; max-width: 65%; height: auto; font: inherit;
+}
+.mdc-playback-menu select { width: auto; flex: 0 1 auto; text-overflow: ellipsis; }
+.mdc-playback-menu input { width: 90px; }
+.mdc-playback-menu small { color: #c4cad6; }
+.mdc-player-warning { color: #ffcf76; }
+.mdc-player-about { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.mdc-player-about a, .mdc-live-stats footer a {
+    color: #9ecbff; text-decoration: none;
+}
+.mdc-player-about span, .mdc-live-stats footer span {
+    color: #9aa3b2; font-size: 12px; white-space: nowrap;
+}
+:is(.mdc-player-about, .mdc-live-stats footer) a:is(:hover, :focus-visible) {
+    color: white; text-decoration: underline;
+}
+.mdc-video-notices {
+    position: absolute; top: 3.75rem; left: 12px; right: 12px; z-index: 1;
+    display: grid; justify-items: center; gap: 4px;
+    pointer-events: none;
+}
+.mdc-video-notices > span {
+    padding: 4px 8px; background: #262626; color: white; border-radius: 4px;
+    text-align: center; overflow-wrap: anywhere; min-width: 0;
+}
+.mdc-video-time .mdc-time-divider { color: var(--mdc-divider); }
+.mdc-video-time {
+    color: rgba(255, 255, 255, 0.95);
+    font-size: 1rem; line-height: 1.5rem; font-weight: 600;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+    .mdc-video-volume { display: none; }
+    .mdc-video-player video::cue, .mdc-video-text-subtitles { font-size: 1.125rem; }
+}
+@media (max-width: 480px) {
+    .mdc-video-buttons { gap: 3px; }
+    .mdc-video-time { font-size: 12px; }
+}
+.mdc-player-panel {
+    position: absolute;
+    z-index: 12;
+    color: #f0f5fa;
+    background: rgba(14, 20, 29, .95);
+    border: 1px solid #ffffff26;
+    border-radius: 10px;
+    box-shadow: 0 6px 28px #0005;
+    font: 13px/1.45 system-ui, sans-serif;
+    cursor: default;
+    overflow: auto;
+}
+@supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+    .mdc-video-player:not(.no-blur) > .mdc-player-panel:not([hidden]),
+    .mdc-controls-visible:not(.no-blur) .mdc-playback-menu:not([hidden]) {
+        background-color: rgba(14, 20, 29, var(--panel-opacity, .85));
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+    }
+}
+:is(.mdc-live-stats, .mdc-playback-menu) { padding: 9px 14px 12px; }
+.mdc-live-stats {
+    --panel-opacity: .88;
+    top: 58px;
+    left: 12px;
+    box-sizing: border-box; width: max-content; max-width: min(44rem, calc(100% - 24px));
+    max-height: calc(100% - 148px);
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.mdc-panel-heading, .mdc-live-stats > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+}
+.mdc-live-stats header {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.mdc-live-stats header.dragging { cursor: grabbing; }
+.mdc-panel-heading strong { margin-inline-end: auto; font-size: 15px; }
+.mdc-playback-menu .mdc-close-settings {
+    width: auto; min-width: 28px; height: 28px; min-height: 0;
+    font: 19px/1 system-ui, sans-serif; border-radius: 6px;
+}
+.mdc-playback-menu .mdc-close-settings:is(:hover, :focus-visible) { background: #ffffff20; }
+.mdc-player-panel > footer {
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    margin-top: 5px;
+    padding-top: 7px;
+    text-align: right;
+    color: #a6b6c9;
+    font-size: 12px;
+}
+/* Size text rows from their contents, not a percentage of the panel itself. */
+.mdc-live-stats > div > span { color: #bdcad9; }
+.mdc-live-stats > div:not(:has(> canvas)) > span { flex: 0 0 auto; }
+.mdc-live-stats > div:not(:has(> canvas)) > b { overflow-wrap: anywhere; }
+.mdc-live-stats > .mdc-stalled > span { color: #dfba80; }
+.mdc-live-stats > div:has(> canvas) {
+    display: grid; grid-template-columns: minmax(0, 1fr) min(20%, 72px) minmax(0, 1fr);
+}
+.mdc-live-stats > div:has(> canvas) > span { min-width: 0; }
+.mdc-live-stats canvas { display: block; width: 100%; min-width: 0; height: 18px; }
+.mdc-live-stats b { min-width: 0; color: #fff; margin-left: auto; text-align: right; font-weight: 500; }
+.mdc-live-stats div:has(canvas) b { color: #77ebdc; }
+.mdc-stat-video-color { display: block; font-size: 11px; font-weight: 400; color: #9aa7b8; }
+.mdc-stat-video-color:empty { display: none; }
+.mdc-panel-heading, .mdc-live-stats > :is(div:nth-of-type(6), div:nth-of-type(9)) {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+    padding-bottom: 7px;
+    margin-bottom: 5px;
+}
+.mdc-stream-menu { z-index: 15; padding: 5px; max-height: 100%; }
+.mdc-live-stats button, .mdc-stream-menu button {
+    display: block;
+    background: transparent;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    cursor: pointer;
+}
+.mdc-stream-menu button {
+    display: grid;
+    grid-template-columns: 20px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    text-align: left;
+    white-space: nowrap;
+}
+.mdc-video-player > .mdc-stream-menu { overflow: visible; }
+.mdc-frame-row { position: relative; display: flex; }
+.mdc-frame-row > button:first-child { flex: 1; }
+.mdc-stream-menu .mdc-frame-arrow {
+    display: grid;
+    place-items: center;
+    grid-template-columns: 1fr;
+    width: 32px;
+    padding: 0;
+    font-size: 22px;
+    line-height: 1;
+}
+.mdc-frame-sub { max-height: none; width: max-content; max-width: calc(100vw - 12px); }
+.mdc-stream-menu .mdc-frame-arrow[hidden], .mdc-frame-sub[hidden] { display: none; }
+.mdc-frame-row:has(.mdc-frame-sub:not([hidden])) { background: #ffffff12; border-radius: 6px; }
+.mdc-stream-menu svg { display: block; width: 20px; height: 20px; }
+.mdc-stream-menu kbd { margin-left: 16px; font: inherit; color: #bdcad9; }
+.mdc-stream-menu button[aria-pressed="true"] svg { color: #77ebdc; }
+.mdc-stream-menu button[aria-pressed="true"] span:nth-child(2)::after { content: ' ✓'; }
+.mdc-live-stats .mdc-copy-stats {
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    color: #9ecbff; font: inherit; transition: background-color .15s, color .15s;
+}
+.mdc-copy-stats svg { width: 16px; height: 16px; }
+.mdc-live-stats .mdc-copy-stats:is(:hover, :focus-visible) {
+    color: #d1e7ff; background: rgba(64, 158, 255, 0.18);
+}
+.mdc-live-stats button:last-child { font-size: 19px; line-height: 1; }
+:is(.mdc-live-stats, .mdc-stream-menu) button:is(:hover, :focus-visible) { background: #ffffff20; }
+
+.mdc-live-stats > div[hidden] { display: none; }
+.mdc-clock-row {
+    container-type: inline-size; flex: 1 1 0;
+    display: flex; align-items: center; gap: 10px; min-width: 0; margin-right: auto;
+}
+.mdc-download-info {
+    color: rgba(255, 255, 255, 0.72); font-size: .875rem; font-weight: 400; line-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mdc-download-info::before {
+    content: "·"; color: var(--mdc-divider); margin-inline-end: 10px;
+}
+@media (max-width: 600px) {
+    .mdc-clock-row { gap: 5px; }
+    .mdc-download-info { font-size: 11px; }
+    .mdc-download-info::before { margin-inline-end: 5px; }
+}
+@container (max-width: 275px) {
+    .mdc-playable-label { display: none; }
+}
+
+.mdc-video-player { position: relative; width: 100%; height: 100%; overflow: hidden; }
+video { width: 100%; height: 100%; }
+/* Keep layout lower in specificity than the shared controls' visibility rules. */
+.mdc-video-titlebar {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .5rem .75rem;
+}
+#player-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mdc-demo-close {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 40px;
+    min-height: 36px;
+    border: 0;
+    border-radius: 4px;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+.mdc-demo-close:hover { background: #ffffff20; }
+
+:host { display:inline-block; width:100%; aspect-ratio:16/9; color:#fff; background:#000; font:16px system-ui,sans-serif }
+.mdc-video-player.no-controls :is(.mdc-video-controls,.mdc-video-titlebar){display:none}
+.mdc-video-player { background:black; color:white }
+.mdc-demo-close { font-size:24px }
+.mdc-compact .mdc-video-titlebar,
+.mdc-compact .mdc-video-buttons > :not(.mdc-pip-control) { display: none; }
+.mdc-compact .mdc-video-controls {
+    flex-direction: row; align-items: center; gap: 6px; padding: 6px 10px 8px;
+}
+.mdc-compact .mdc-video-buttons { display: contents; }
+.mdc-compact .mdc-video-seek { flex: 1; }
+.mdc-compact .mdc-pip-play { order: -1; }
+.mdc-compact .mdc-video-controls .mdc-pip-control {
+    width: 30px; min-width: 30px; height: 30px; min-height: 30px; margin: 0;
+}
+.mdc-compact .mdc-pip-control svg { width: 20px; height: 20px; }
+.mdc-compact .mdc-video-controls::before {
+    top: -28px;
+    background: linear-gradient(to top, rgba(0, 0, 0, .78), transparent);
+}
+.mdc-compact.mdc-native-player video { cursor: move; }
+.mdc-compact.mdc-controls-visible .mdc-video-text-subtitles { translate: 0 max(-38px, -24vh); }
+`;
+
+// MediaSession is shared by all players in the document.
+let pipOwner;
+
+function bindPipTimeline(video, signal, timeline, jump) {
+    const session = navigator.mediaSession;
+    if (!session?.setPositionState) return;
+    let last, handlesSeek = false;
+    const release = () => {
+        if (pipOwner !== release) return;
+        pipOwner = undefined;
+        if (handlesSeek) session.setActionHandler('seekto', null);
+        handlesSeek = false;
+        if (last) session.setPositionState();
+        last = undefined;
+    };
+    const sync = () => {
+        if (pipOwner !== release || video.seeking || !video.readyState) return;
+        const state = timeline();
+        if (!state) return;
+        const {duration, position, remux} = state;
+        const rate = video.playbackRate;
+        if (!(duration > 0 && Number.isFinite(duration) && Number.isFinite(position) && rate > 0)) return;
+        if (position < 0 || position > duration + 0.5) return;
+        const now = performance.now();
+        const running = !video.paused && !video.ended && video.readyState >= 3;
+        // Let the browser advance its own clock between discontinuities. Repeated
+        // timeupdate samples are quantized and can pull the native thumb backward.
+        if (last && last.duration === duration && last.rate === rate && last.running === running &&
+                last.remux === remux) {
+            const predicted = last.position + (running ? (now - last.time) * rate / 1000 : 0);
+            if (Math.abs(predicted - position) < 0.35) return;
+        }
+        if (handlesSeek !== remux && session.setActionHandler) {
+            try {
+                session.setActionHandler('seekto', remux ? ({seekTime}) => {
+                    if (pipOwner === release && Number.isFinite(seekTime)) jump(seekTime);
+                } : null);
+                handlesSeek = remux;
+            } catch { /* Some browsers expose position state without seek actions. */ }
+        }
+        const current = Math.min(position, duration);
+        session.setPositionState({duration, position: current, playbackRate: rate});
+        last = {duration, position: current, time: now, rate, running, remux};
+    };
+    video.addEventListener('enterpictureinpicture', () => {
+        pipOwner?.();
+        pipOwner = release;
+        sync();
+    }, {signal});
+    video.addEventListener('leavepictureinpicture', release, {signal});
+    signal.addEventListener('abort', release, {once: true});
+    for (const event of ['playing', 'pause', 'seeked', 'ratechange', 'timeupdate', 'ended']) {
+        video.addEventListener(event, sync, {signal});
+    }
+}
+
+// Move the inner player, not the custom element: disconnecting the host
+// would tear down its stream, subtitle tracks and pending requests.
+async function openCaptionWindow(root, video, signal, onWindowChange) {
+    const home = root.getRootNode();
+    const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+    const popup = await window.documentPictureInPicture.requestWindow({
+        width: 480, height: Math.round(480 / aspect),
+    });
+    if (signal.aborted || !root.isConnected) {
+        popup.close();
         return;
     }
-    if (!video || root.dataset.controlsReady) return;
-    root.dataset.controlsReady = 'true';
+    const doc = popup.document;
+    const container = doc.createElement('div');
+    container.style.cssText = 'display:block;width:100vw;height:100vh';
+    doc.body.style.cssText = 'margin:0;overflow:hidden;background:black';
+    doc.body.append(container);
+    const shadow = container.attachShadow({mode: 'open'});
+    const style = doc.createElement('style');
+    style.textContent = styles;
+    root.classList.add('mdc-compact');
+    shadow.append(style);
+    const close = () => popup.close();
+    popup.addEventListener('pagehide', () => {
+        signal.removeEventListener('abort', close);
+        if (signal.aborted || root.ownerDocument !== doc) return;
+        root.classList.remove('mdc-compact');
+        home.append(root);
+        onWindowChange(null);
+    }, {once: true});
+    signal.addEventListener('abort', close, {once: true});
+    shadow.append(root);
+    onWindowChange(popup);
+}
+
+function initialize(root, original, api, initial, labels, autoplay) {
+    const video = root.querySelector('video');
+    const direct = initial.direct;
+    const subtitleLabels = new Map(initial.subtitles.map(track => [track.id, track.label]));
+    let stopped = false;
     const events = new AbortController();
-    const original = new URL((window.path_prefix || '') + mediaPath, document.baseURI).href;
     const listen = (target, event, handler) => target.addEventListener(event, handler, {signal: events.signal});
     const bar = document.createElement('div');
     bar.className = 'mdc-video-controls';
+    bar.setAttribute('part', 'controls');
     root.append(bar);
     const buttons = document.createElement('div');
     buttons.className = 'mdc-video-buttons';
@@ -22,12 +977,15 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         swap_horiz: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z',
         play_arrow: 'M8 5v14l11-7z',
         pause: 'M6 5h4v14H6zm8 0h4v14h-4z',
+        picture_in_picture: 'M2 4h20v16H2zm2 2v12h16V6zm7 5h8v6h-8z',
         camera: 'M2 6h5l2-3h6l2 3h5v15H2zm10 2a5 5 0 1 0 0 10 5 5 0 1 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 1 1 0-6z',
         clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 1 1 0-16zm-1 2h2v6l4 2-1 2-5-3z',
         stats: 'M3 20V10h4v10zm7 0V4h4v16zm7 0v-7h4v7z',
         content_copy: 'M15 2H5a2 2 0 0 0-2 2v12h2V4h10V2zm4 4H9a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 14H9V8h10v12z',
         volume_up: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
         volume_off: 'M3 9v6h4l5 5V4L7 9H3zm12.4-.4L18 11.2l2.6-2.6L22 10l-2.6 2.6L22 15.2l-1.4 1.4-2.6-2.6-2.6 2.6-1.4-1.4 2.6-2.6L14 10z',
+        skip_previous: 'M6 6h2v12H6zm3 6 9 6V6z',
+        skip_next: 'M16 6h2v12h-2zM6 6v12l9-6z',
         fullscreen: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
     };
     const setIcon = (element, name) => {
@@ -44,36 +1002,56 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         svg.append(path);
         element.replaceChildren(svg);
     };
-    const button = (icon, label, action) => {
+    // Bind only player-owned text. Track names and media titles come from the host.
+    const bindings = [];
+    const localize = render => {
+        bindings.push(render);
+        render();
+    };
+    const caption = (node, key) => localize(() => { node.textContent = labels[key]; });
+    const accessible = (node, key, tooltip = false) => localize(() => {
+        node.setAttribute('aria-label', labels[key]);
+        if (tooltip) node.title = labels[key];
+    });
+    const option = (key, value) => {
+        const node = new Option('', value);
+        caption(node, key);
+        return node;
+    };
+    const button = (icon, key, action) => {
         const element = document.createElement('button');
         element.type = 'button';
         if (icon) setIcon(element, icon);
-        element.setAttribute('aria-label', label);
-        element.title = label;
+        accessible(element, key, true);
         element.onclick = action;
         buttons.append(element);
         return element;
     };
     let download = {active: labels.partial, revision: 0};
-    let waitingAt = null, resumeDownload = true, availableEnd = 0, loadedRevision = 0;
+    let waitingAt = null, resumeDownload = autoplay, availableEnd = 0, loadedRevision = 0;
     let watchTimer, watching = false, observations = 0, probing = false, lastProbe = 0;
-    const toggle = () => {
+    let requested = autoplay;
+    const setPlayback = playing => {
+        requested = playing;
         if (waitingAt !== null) {
-            resumeDownload = !resumeDownload;
+            resumeDownload = playing;
             update();
-            if (resumeDownload) continueDownload();
-            return;
-        }
-        if (playAfterSeek !== null) {
-            playAfterSeek = !playAfterSeek;
+            if (playing) continueDownload();
+        } else if (playAfterSeek !== null) {
+            playAfterSeek = playing;
             update();
-        } else if (video.paused) video.play().catch(() => show());
+        } else if (playing) return video.play();
         else video.pause();
     };
-    const play = button('play_arrow', labels.play, toggle);
+    const toggle = () => setPlayback(!wantsPlayback())?.catch(show);
+    const episode = name => root.dispatchEvent(new CustomEvent(name));
+    if (labels.previous) button('skip_previous', 'previousEpisode', () => episode('mdcprevious'));
+    const play = button('play_arrow', 'play', toggle);
+    if (labels.following) button('skip_next', 'nextEpisode', () => episode('mdcnext'));
+    play.classList.add('mdc-pip-control', 'mdc-pip-play');
     const time = document.createElement('span');
     time.className = 'mdc-video-time';
-    time.setAttribute('aria-label', labels.elapsed);
+    accessible(time, 'elapsed');
     const elapsedText = document.createTextNode(''), durationText = document.createTextNode('');
     const divider = document.createElement('span');
     divider.className = 'mdc-time-divider';
@@ -85,7 +1063,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     buttons.append(clockRow);
     const seek = document.createElement('input');
     seek.type = 'range'; seek.min = 0; seek.max = 1000; seek.value = 0;
-    seek.setAttribute('aria-label', labels.seek);
+    accessible(seek, 'seek');
     // A partial file's thumb can preview a target, but only verified playback
     // advances the fill. Commit on change, even if the range is still :active.
     let previewingSeek = false;
@@ -97,30 +1075,74 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     };
     seek.className = 'mdc-video-seek';
     bar.prepend(seek);
-    const mute = button('volume_up', labels.volume, () => setMuted(!isMuted()));
-    mute.classList.add('mdc-mute');
+    const host = root.getRootNode().host;
+    const toggleMute = () => { host.muted = !isMuted(); };
+    const mute = button('volume_up', 'volume', toggleMute);
+    mute.classList.add('mdc-mute', 'mdc-pip-control');
     let lastVolume;
     const volume = document.createElement('input');
     volume.type = 'range'; volume.min = 0; volume.max = 1; volume.step = .01;
     volume.className = 'mdc-video-volume';
-    volume.setAttribute('aria-label', labels.volume);
-    volume.oninput = () => { video.volume = Number(volume.value); setMuted(false); };
+    accessible(volume, 'volume');
+    volume.oninput = () => { video.volume = Number(volume.value); host.muted = false; };
     buttons.append(volume);
-    let nativeFullscreen = false;
+    let captionWindow = null;
+    let nativeFullscreen = labels.nativeWindow && labels.nativeFullscreen;
     const fullscreen = () => {
+        if (captionWindow || compact) return;
         if (labels.nativeWindow) {
             nativeFullscreen = !nativeFullscreen;
             root.dispatchEvent(new CustomEvent('mdcfullscreen', {detail: nativeFullscreen}));
             show();
             return;
         }
-        const task = document.fullscreenElement === root ? document.exitFullscreen() : root.requestFullscreen?.();
+        const task = root.getRootNode().fullscreenElement === root ? document.exitFullscreen() : root.requestFullscreen?.();
         task?.catch(() => {});
     };
-    button('fullscreen', labels.fullscreen, fullscreen);
-    const episode = name => root.dispatchEvent(new CustomEvent(name));
-    if (labels.previous) button(null, labels.previousEpisode, () => episode('mdcprevious')).textContent = '⏮';
-    if (labels.following) button(null, labels.nextEpisode, () => episode('mdcnext')).textContent = '⏭';
+    // Desktop webviews can route the document PiP window to the OS as an about: link.
+    const captionPip = !labels.nativeWindow && subtitleLabels.size && window.top === window &&
+        window.documentPictureInPicture?.requestWindow;
+    const nativePip = labels.nativeWindow && root.getRootNode().host.hasAttribute('native-pip');
+    // Hosts without a native PiP handler can still use the browser's video PiP.
+    if (nativePip) video.disablePictureInPicture = true;
+    let compact = false;
+    let pip;
+    const toggleCompact = () => {
+        compact = !compact;
+        root.classList.toggle('mdc-compact', compact);
+        pip.setAttribute('aria-pressed', String(compact));
+        root.dispatchEvent(new CustomEvent('mdcpip', {detail: compact}));
+        root.dispatchEvent(new Event('mdcwindowchange'));
+        show();
+    };
+    if (nativePip || captionPip || (document.pictureInPictureEnabled && video.requestPictureInPicture)) {
+        pip = button('picture_in_picture', 'pictureInPicture', async () => {
+            if (nativePip) {
+                if (nativeFullscreen) fullscreen();
+                toggleCompact();
+                return;
+            }
+            if (captionWindow) return captionWindow.close();
+            try {
+                if (root.getRootNode().pictureInPictureElement === video) {
+                    await document.exitPictureInPicture();
+                } else if (captionPip) {
+                    await openCaptionWindow(root, video, events.signal, popup => {
+                        captionWindow = popup;
+                        pip.setAttribute('aria-pressed', String(!!popup));
+                        root.focus({preventScroll: true});
+                        root.dispatchEvent(new Event('mdcwindowchange'));
+                        show();
+                    });
+                } else await video.requestPictureInPicture();
+            } catch {
+                if (!stopped) show();
+            }
+        });
+        pip.classList.add('mdc-pip-control');
+    }
+    if (labels.nativeWindow || root.requestFullscreen)
+        button('fullscreen', 'fullscreen', fullscreen).classList.add('mdc-pip-fullscreen');
     let info = {}, base = 0, copying = false, chosen = -1, tried = false, encoding = '', triedGPU = false, triedCPU = false;
     let pendingSeek = null, lastTime = 0, queuedJump = null, jumpTimer, locating;
     let probed = false, earlyFailure = null;
@@ -150,7 +1172,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     seekLoading.className = 'mdc-video-seek-loading';
     seekLoading.hidden = true;
     seekLoading.setAttribute('role', 'status');
-    seekLoading.setAttribute('aria-label', labels.seeking);
+    accessible(seekLoading, 'seeking');
     video.parentElement.append(seekLoading);
     const wantsPlayback = () => waitingAt !== null ? resumeDownload : playAfterSeek ?? !video.paused;
     const showSeekLoading = () => {
@@ -193,34 +1215,34 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             return;
         }
         finishSeek();
-        report(labels.failed);
+        report('failed');
         show();
     };
     const position = () => waitingAt ?? queuedJump ?? (base + (pendingSeek ?? video.currentTime));
-    const duration = () => Math.max(download.active ? availableEnd : 0, (copying ? info.duration :
+    const duration = () => Math.max(download.active ? availableEnd : 0, (copying || download.active ? info.duration :
         (Number.isFinite(video.duration) ? video.duration : info.duration)) || 0);
     const clamp = seconds => Math.max(0, Math.min(seconds, duration() ? Math.max(0, duration() - 0.05) : seconds));
     const menu = document.createElement('section');
     menu.className = 'mdc-player-panel mdc-playback-menu';
-    menu.setAttribute('aria-label', labels.settings);
+    accessible(menu, 'settings');
     menu.hidden = true;
     bar.append(menu);
-    const settings = button('settings', labels.settings, () => {
+    const settings = button('settings', 'settings', () => {
         ratePopup.hidden = true;
         rateButton.setAttribute('aria-expanded', 'false');
         menu.hidden = !menu.hidden;
         settings.setAttribute('aria-expanded', String(!menu.hidden));
         show();
     });
-    buttons.insertBefore(settings, settings.previousElementSibling);
+    const fullscreenButton = buttons.querySelector('.mdc-pip-fullscreen');
+    if (fullscreenButton) buttons.insertBefore(settings, fullscreenButton);
     settings.setAttribute('aria-expanded', 'false');
     const rateWrap = document.createElement('span');
     rateWrap.className = 'mdc-video-rate mdc-video-rate-wrap';
     const rateButton = document.createElement('button');
     rateButton.type = 'button';
     rateButton.className = 'mdc-video-rate-button';
-    rateButton.title = labels.speed;
-    rateButton.setAttribute('aria-label', labels.speed);
+    accessible(rateButton, 'speed', true);
     rateButton.setAttribute('aria-expanded', 'false');
     const rateLabel = document.createElement('span');
     rateLabel.className = 'mdc-video-rate-label';
@@ -235,9 +1257,17 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     rateSlider.max = '3';
     rateSlider.step = '0.25';
     rateSlider.value = '1';
-    rateSlider.title = labels.speed;
-    rateSlider.setAttribute('aria-label', labels.speed);
-    ratePopup.append(rateSlider);
+    accessible(rateSlider, 'speed', true);
+    const ticks = document.createElement('div');
+    ticks.className = 'mdc-rate-ticks';
+    ticks.setAttribute('aria-hidden', 'true');
+    for (let speed = Number(rateSlider.min); speed <= Number(rateSlider.max); speed += Number(rateSlider.step)) {
+        const tick = document.createElement('span');
+        tick.dataset.speed = speed;
+        if (Number.isInteger(speed * 2)) tick.textContent = speed + '×';
+        ticks.append(tick);
+    }
+    ratePopup.append(rateSlider, ticks);
     rateWrap.append(rateButton, ratePopup);
     rateButton.addEventListener('click', event => {
         event.stopPropagation();
@@ -247,13 +1277,16 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     });
     buttons.insertBefore(rateWrap, settings);
     const playbackRate = () => (preroll || video).playbackRate;
-      const updateRate = () => {
-          const value = Math.round(playbackRate() * 4) / 4;
-           rateLabel.textContent = value + 'x';
-          rateSlider.value = String(value);
-          const progress = ((value - 0.5) / (3 - 0.5)) * 100;
-          rateSlider.style.setProperty('--rate-progress', progress + '%');
-      };
+    const updateRate = () => {
+        const value = Math.round(playbackRate() * 4) / 4;
+        rateLabel.textContent = value + 'x';
+        rateSlider.value = String(value);
+        const progress = (value - rateSlider.min) / (rateSlider.max - rateSlider.min);
+        rateSlider.style.setProperty('--rate-progress', progress * 100 + '%');
+        for (const tick of ticks.children) {
+            tick.classList.toggle('active', Number(tick.dataset.speed) === value);
+        }
+    };
     const setRate = speed => {
           const value = Math.max(0.5, Math.min(3, Math.round(Number(speed) * 4) / 4));
           (preroll || video).playbackRate = value;
@@ -268,16 +1301,16 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         parent.append(node);
         return node;
     };
-    const field = (title, type) => {
+    const field = (key, type) => {
         const row = element('label', menu);
-        element('span', row, title);
+        caption(element('span', row), key);
         const control = element(type, row);
-        control.setAttribute('aria-label', title);
+        accessible(control, key);
         return control;
     };
     const streamHeader = element('header', menu);
     streamHeader.className = 'mdc-panel-heading mdc-stream-header';
-    const mode = element('strong', streamHeader, labels.stream + ' · ' + labels.direct);
+    const mode = element('strong', streamHeader);
     const streamActions = element('span', streamHeader);
     streamActions.className = 'mdc-stream-actions';
     const changeMode = element('button', streamActions);
@@ -286,11 +1319,11 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     changeMode.hidden = true;
     const changeModeIcon = element('span', changeMode);
     setIcon(changeModeIcon, 'swap_horiz');
-    const changeModeLabel = element('span', changeMode, labels.remux);
+    const changeModeLabel = element('span', changeMode);
     const closeSettings = element('button', streamActions, '×');
     closeSettings.className = 'mdc-close-settings';
     closeSettings.type = 'button';
-    closeSettings.setAttribute('aria-label', labels.settings + ' · ' + labels.close);
+    localize(() => closeSettings.setAttribute('aria-label', labels.settings + ' · ' + labels.close));
     closeSettings.onclick = () => {
         settings.click();
         settings.focus();
@@ -329,17 +1362,24 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     const message = element('span', notices);
     message.hidden = true;
     message.setAttribute('role', 'status');
-    const report = text => {
-        message.hidden = !text;
-        message.textContent = text;
+    const notice = node => {
+        let key;
+        const render = () => { node.textContent = key ? labels[key] : ''; };
+        localize(render);
+        return value => {
+            key = value;
+            node.hidden = !key;
+            render();
+        };
     };
-    const source = field(labels.audio, 'select');
+    const report = notice(message);
+    const source = field('audio', 'select');
     source.parentElement.hidden = true;
     // A browser failure is remembered for this source only. A download can
     // become eligible again when it completes.
     let directFailed = false;
     const directAllowed = () => labels.preferDirect && !directFailed && !download.active;
-    const directOption = new Option(labels.direct, '');
+    const directOption = option('direct', '');
     const updateSourceOptions = () => {
         if (!info.remux) return;
         const allowDirect = directAllowed();
@@ -355,9 +1395,9 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         source.value = copying ? '' : String(chosen);
         source.onchange();
     };
-    const delay = field(labels.offset, 'input');
+    const delay = field('offset', 'input');
     delay.type = 'number'; delay.min = -600; delay.max = 600; delay.step = 0.1; delay.value = 0;
-    delay.parentElement.hidden = !subtitleLabels.length;
+    delay.parentElement.hidden = !subtitleLabels.size;
     let retime = () => {}, cycleSubtitle = () => {}, resetBitmap = () => {}, syncText = () => {};
     let switchingSource = false;
     let stopTranscodeFeed;
@@ -411,13 +1451,20 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 if (signal.aborted) return;
                 stopTranscodeFeed();
                 if (queuedJump === null && !locating && root.isConnected) {
-                    recoverPlayback({code: 4, when: position(), resume: wantsPlayback() || !video.readyState});
+                    recoverPlayback({code: 4, when: position(), resume: playAfterSeek ?? (requested || !video.paused)});
                 }
             }
         }, {once: true, signal});
         return objectURL;
     };
     delay.oninput = () => { if (delay.validity.valid) retime(); };
+    const renderMode = () => {
+        const converted = encoding || info.audio?.find(a => a.index === chosen)?.transcode;
+        const stream = copying ? 'fMP4 · ' + (encoding ? encodingLabel() : converted ? labels.convert : labels.remux) : labels.direct;
+        mode.textContent = labels.stream + ' · ' + stream;
+        setIcon(changeModeIcon, copying ? 'play_arrow' : 'swap_horiz');
+        changeModeLabel.textContent = copying ? labels.direct : labels.remux;
+    };
     const switchSource = (value, when, playAfter, origin = when, inputStart = when, transcode = '') => {
         loadedRevision = download.revision;
         loadedEnd = availableEnd;
@@ -429,11 +1476,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         encoding = copying ? transcode : '';
         chosen = copying ? Number(value) : (info.audio?.find(a => a.default) || info.audio?.[0])?.index ?? -1;
         source.value = value;
-        const converted = encoding || info.audio?.find(a => a.index === chosen)?.transcode;
-        const stream = copying ? 'fMP4 · ' + (encoding ? encodingLabel() : converted ? labels.convert : labels.remux) : labels.direct;
-        mode.textContent = labels.stream + ' · ' + stream;
-        setIcon(changeModeIcon, copying ? 'play_arrow' : 'swap_horiz');
-        changeModeLabel.textContent = copying ? labels.direct : labels.remux;
+        renderMode();
         base = copying ? origin : 0;
         pendingSeek = copying ? (origin < when ? when - origin : null) : when;
         video.autoplay = false;
@@ -442,7 +1485,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         const params = new URLSearchParams({audio: chosen, start: inputStart});
         if (encoding) params.set('mode', encoding);
         stopTranscodeFeed?.();
-        const url = copying ? original + '?' + params : original;
+        const url = copying ? api('stream') + '?' + params : original;
         video.src = encoding ? transcodeURL(url, chosen >= 0) : url;
         video.load();
         report('');
@@ -461,7 +1504,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         let origin = target, inputStart = target;
         try {
             const query = new URLSearchParams({audio: value, start: target, locate: true});
-            const response = await fetch(original + '?' + query, {signal: request.signal});
+            const response = await fetch(api('stream') + '?' + query, {signal: request.signal});
             if (response.ok) {
                 const {position, start} = await response.json();
                 if (Number.isFinite(position) && position >= 0 && position <= target) origin = position;
@@ -515,12 +1558,12 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     let island = null, loadedEnd = 0, checkTimer, checkingTarget = null, checkId = 0;
     const readWindow = async target => {
         try {
-            const response = await fetch(original + '?check_seek=' + target,
+            const response = await fetch(api('seek?time=') + target,
                 {signal: events.signal, cache: 'no-store'});
             if (response.status === 429 && checkingTarget === target) {
                 await new Promise(resolve => setTimeout(resolve, 350));
                 if (checkingTarget === target && !stopped) {
-                    const retry = await fetch(original + '?check_seek=' + target,
+                    const retry = await fetch(api('seek?time=') + target,
                         {signal: events.signal, cache: 'no-store'});
                     if (retry.ok) return await retry.json();
                 }
@@ -558,7 +1601,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 checkingTarget = target;
                 update();
                 checkTimer = setTimeout(async () => {
-                    report(labels.seeking);
+                    report('seeking');
                     const result = await readWindow(target);
                     if (id !== checkId || stopped) return;
                     if (result && download.active && target > download.playable) {
@@ -569,10 +1612,10 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 }, 180);
                 return;
             }
-            report(labels.unavailable);
+            report('unavailable');
             clearTimeout(blockedTimer);
             blockedTimer = setTimeout(() => {
-                if (message.textContent === labels.unavailable) report(waitingAt !== null ? labels.waitDownload : '');
+                if (message.textContent === labels.unavailable) report(waitingAt !== null ? 'waitDownload' : '');
             }, 1500);
             update();
             return;
@@ -630,7 +1673,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             chosen = Number(source.value);
             return;
         }
-        seekStream(source.value, clamp(when), wantsPlayback() || !!video.error);
+        seekStream(source.value, clamp(when), wantsPlayback());
     };
     const nextEncoding = () => {
         if (download.active || encoding === 'cpu') return '';
@@ -651,7 +1694,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             if (next === 'gpu') triedGPU = true;
             else triedCPU = true;
             seekStream(String(chosen), clamp(when), resume, false, next);
-        } else report(info.missing ? labels.missing : labels.failed);
+        } else report(info.missing ? 'missing' : 'failed');
         show();
     };
     const recoverMissingVideo = () => {
@@ -660,7 +1703,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 stopped || !root.isConnected || video.error || video.readyState < 2 || video.videoWidth ||
                 (!copying && tried)) return false;
         if (info.missing) {
-            if (message.textContent !== labels.missing) report(labels.missing);
+            if (message.textContent !== labels.missing) report('missing');
             return true;
         }
         if (!info.codec || !info.remux) return false;
@@ -686,10 +1729,10 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             waitDownload(lastTime);
             return;
         }
-        const failure = {code, when: lastTime, resume: wantsPlayback() || !video.readyState};
+        const failure = {code, when: lastTime, resume: playAfterSeek ?? (requested || !video.paused)};
         if (!probed) {
             earlyFailure = failure;
-            report(labels.reading);
+            report('reading');
         } else recoverPlayback(failure);
     });
     const resumeAfterSeek = () => {
@@ -736,16 +1779,18 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     }
     root.addEventListener('mdcmediainfo', ({detail}) => {
         if (stopped || !root.isConnected || (probed && info.codec)) return;
+        // Scale the first availability ranges against the movie, not the
+        // duration of the first fragment (or the end of the verified prefix).
+        info = detail;
         if (detail.availability) receiveDownload(detail.availability);
         if (download.active && !detail.codec && !detail.missing) {
             loadedRevision = detail.availability?.revision ?? loadedRevision;
             waitDownload(0);
             return;
         }
-        const startPlayback = waitingAt === null ? (wantsPlayback() || !video.readyState) : resumeDownload;
+        const startPlayback = waitingAt === null ? (requested || wantsPlayback()) : resumeDownload;
         if (waitingAt !== null && !probed) waitingAt = null;
         probed = true;
-        info = detail;
         report('');
         describeVideo();
         const tracks = info.audio || [];
@@ -755,25 +1800,30 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         if (info.repair_pts || unsupportedAudio(preferred?.codec)) directFailed = true;
         if (info.remux) {
             for (const track of tracks) source.add(new Option(track.label, String(track.index)));
-            if (!tracks.length) source.add(new Option(labels.remux, '-1'));
+            if (!tracks.length) source.add(option('remux', '-1'));
             updateSourceOptions();
         }
         // A probe succeeding does not by itself warrant remuxing a native source.
         if (earlyFailure && !download.active) recoverPlayback(earlyFailure);
         else if (info.remux && !directAllowed()) {
-            seekStream(String(chosen), clamp(position()), startPlayback);
+            if (startPlayback && download.active && download.playable < 1 && !video.hasAttribute('src')) {
+                loadedRevision = download.revision;
+                waitDownload(0);
+            } else if (!video.hasAttribute('src') && !position()) switchSource(String(chosen), 0, startPlayback);
+            else seekStream(String(chosen), clamp(position()), startPlayback);
         } else if (download.active) {
-            report(info.missing ? labels.missing : labels.failed);
-        } else if (!direct) {
+            report(info.missing ? 'missing' : 'failed');
+        } else if (!video.hasAttribute('src')) {
+            if (!direct && !labels.localWatch) return report(info.missing ? 'missing' : 'failed');
             video.src = original;
-            video.play().catch(show);
-            if (info.missing) report(labels.missing);
+            if (startPlayback) video.play().catch(show);
+            if (!direct && info.missing) report('missing');
         } else recoverMissingVideo();
         checkAudio();
         if (info.chapters?.length) {
-            const chapter = field(labels.chapters, 'select');
+            const chapter = field('chapters', 'select');
             menu.insertBefore(chapter.parentElement, about);
-            chapter.add(new Option(labels.chapters, ''));
+            chapter.add(option('chapters', ''));
             info.chapters.forEach((item, index) => {
                 chapter.add(new Option(format(item.start) + ' · ' + (item.title || '#' + (index + 1)), item.start));
             });
@@ -796,19 +1846,16 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     let clearSubtitle = () => {};
     let subtitlesEnabled = () => false;
     let subtitleSnapshot = () => null;
-    if (subtitleLabels.length) {
-        const select = field(labels.subtitles, 'select');
+    if (subtitleLabels.size) {
+        const select = field('subtitles', 'select');
         menu.insertBefore(select.parentElement, delay.parentElement);
-        select.add(new Option(labels.subtitleOff, ''));
+        select.add(option('subtitleOff', ''));
         subtitleLabels.forEach((label, index) => select.add(new Option(label, String(index))));
         const status = element('span', notices);
         status.setAttribute('role', 'status');
         status.hidden = true;
-        const setStatus = message => {
-            status.textContent = message;
-            status.hidden = !message;
-        };
-        const fontSize = field(labels.subtitle_size, 'input');
+        const setStatus = notice(status);
+        const fontSize = field('subtitle_size', 'input');
         fontSize.type = 'number';
         fontSize.min = labels.subtitleScaleMin;
         fontSize.max = labels.subtitleScaleMax;
@@ -817,14 +1864,14 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         const viewport = video.parentElement;
         const fontStyle = document.createElement('style');
         root.append(fontStyle);
-        const selector = `#${CSS.escape(id)} video.mdc-plain-subtitles::cue, ` +
-            `#${CSS.escape(id)} .mdc-video-text-subtitles`;
+        const selector = `video.mdc-plain-subtitles::cue, ` +
+            `.mdc-video-text-subtitles`;
         const validFontSize = () => fontSize.validity.valid && Number.isInteger(fontSize.valueAsNumber);
         const updateFontSize = () => {
             const percent = validFontSize() ? fontSize.valueAsNumber : savedScale;
             // Use 60px at 1920 × 1080 and keep text readable in smaller windows.
             const scale = Math.min(viewport.clientWidth / 1920, viewport.clientHeight / 1080);
-            const baseSize = Math.max(27, 60 * scale);
+            const baseSize = Math.max(captionWindow || compact ? 15 : 27, 60 * scale);
             const rule = `${selector}{font-size:${baseSize * percent / 100}px}`;
             if (fontStyle.textContent !== rule) fontStyle.textContent = rule;
         };
@@ -856,7 +1903,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             const suspended = video.error || video.seeking || switchingSource || pendingSeek !== null ||
                 queuedJump !== null || locating;
             if (track && cues.length) {
-                track.track.mode = overlayTrack || suspended ? 'hidden' : 'showing';
+                track.track.mode = suspended || (overlayTrack && !textOverlay.hidden) ? 'hidden' : 'showing';
             }
             const now = video.currentTime;
             const active = suspended ? [] : Array.from(overlayTrack?.activeCues || [])
@@ -873,6 +1920,15 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         bitmap.className = 'mdc-video-pgs';
         bitmap.setAttribute('aria-hidden', 'true');
         viewport.append(bitmap);
+        // A browser-initiated video-only PiP can only render native text cues.
+        listen(video, 'enterpictureinpicture', () => {
+            textOverlay.hidden = bitmap.hidden = true;
+            syncText();
+        });
+        listen(video, 'leavepictureinpicture', () => {
+            textOverlay.hidden = bitmap.hidden = false;
+            syncText();
+        });
         let bitmapFrames, bitmapURL, bitmapRequest, bitmapTick, bitmapPoll, bitmapComplete;
         let visibleFrame, visibleLayers, preparedFrame, preparedLayers;
         subtitlesEnabled = () => select.value !== '';
@@ -898,8 +1954,8 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             const lines = [];
             if (overlayTrack) {
                 // Use browser line breaks, including wrapping for CJK and multiline SRT.
-                const walker = document.createTreeWalker(textOverlay, NodeFilter.SHOW_TEXT);
-                const range = document.createRange();
+                const walker = root.ownerDocument.createTreeWalker(textOverlay, NodeFilter.SHOW_TEXT);
+                const range = root.ownerDocument.createRange();
                 while (walker.nextNode()) {
                     const node = walker.currentNode;
                     const css = getComputedStyle(node.parentElement);
@@ -1050,6 +2106,11 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             }
         };
         const layout = new ResizeObserver(positionSubtitles);
+        listen(root, 'mdcwindowchange', () => {
+            positionSubtitles();
+            syncText();
+            tickBitmap();
+        });
         layout.observe(viewport);
         video.addEventListener('resize', positionSubtitles, {signal: events.signal});
         video.addEventListener('loadedmetadata', positionSubtitles, {signal: events.signal});
@@ -1098,7 +2159,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             serial++;
             clearSubtitle();
             select.value = index < 0 ? '' : String(index);
-            setStatus(index === -1 ? '' : labels.subtitleLoading);
+            setStatus(index === -1 ? '' : 'subtitleLoading');
             if (index >= 0) {
                 const pgs = labels.pgsTracks.includes(index);
                 fontSize.parentElement.hidden = pgs;
@@ -1110,12 +2171,12 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                 subtitleTimer = setTimeout(() => {
                     autoSelecting = false;
                     choose(-1);
-                    setStatus(labels.subtitleFailed);
+                    setStatus('subtitleFailed');
                 }, timeout);
             }
             root.dispatchEvent(new CustomEvent('mdcsubtitlechange', {detail: {index, serial}}));
         };
-        const failed = (message = labels.subtitleFailed) => {
+        const failed = (message = 'subtitleFailed') => {
             const next = labels.subtitleOrder[labels.subtitleOrder.indexOf(Number(select.value)) + 1];
             if (autoSelecting && next !== undefined && performance.now() < autoDeadline) return choose(next);
             choose(-1);
@@ -1151,7 +2212,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             const selectedTrack = document.createElement('track');
             track = selectedTrack;
             track.kind = 'subtitles';
-            track.label = subtitleLabels[Number(select.value)];
+            track.label = subtitleLabels.get(Number(select.value));
             track.srclang = 'und';
             objectURL = URL.createObjectURL(new Blob([text], {type: 'text/vtt'}));
             track.src = objectURL;
@@ -1203,7 +2264,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         const attachSubtitle = detail => {
             if (!detail.pgs) return attachTrack(detail, true);
             const request = bitmapRequest = new AbortController();
-            const url = (window.path_prefix || '') + detail.pgs;
+            const url = api(detail.pgs);
             const frames = [];
             let after = 0;
             bitmapComplete = false;
@@ -1230,7 +2291,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
                     if (batch.status === 'failed') {
                         if (!bitmapFrames) return failed();
                         // Keep displaying fully decoded subtitles if a later display set fails to decode.
-                        setStatus(labels.subtitleFailed);
+                        setStatus('subtitleFailed');
                         tickBitmap();
                         return;
                     }
@@ -1247,7 +2308,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         };
         root.addEventListener('mdcsubtitleresult', ({detail}) => {
             if (detail.serial !== serial || select.value === '') return;
-            if (!detail.text && !detail.pgs) return failed(detail.missing ? labels.subtitleMissing : undefined);
+            if (!detail.text && !detail.pgs) return failed(detail.missing ? 'subtitleMissing' : undefined);
             if (mediaReady) void attachSubtitle(detail);
             else pendingSubtitle = detail;
         });
@@ -1257,7 +2318,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             mediaReady = true;
             if (pendingSubtitle) void attachSubtitle(pendingSubtitle);
         }, {once: true});
-        choose(labels.subtitleOrder[0]);
+        choose(labels.subtitleOrder[0] ?? -1);
     }
     const about = element('footer', menu);
     about.className = 'mdc-player-about';
@@ -1305,7 +2366,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     stats.hidden = true;
     const heading = element('header', stats);
     heading.className = 'mdc-panel-heading';
-    element('strong', heading, labels.stats);
+    caption(element('strong', heading), 'stats');
     let statsDrag = null;
     const placeStats = (x, y) => {
         const limitX = root.clientWidth - stats.offsetWidth;
@@ -1340,16 +2401,22 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     copyStats.className = 'mdc-copy-stats';
     copyStats.type = 'button';
     setIcon(copyStats, 'content_copy');
-    const copyCaption = document.createTextNode(labels.copyStats);
+    let copyKey = 'copyStats';
+    const copyCaption = document.createTextNode('');
+    localize(() => { copyCaption.data = labels[copyKey]; });
+    const setCopyCaption = key => {
+        copyKey = key;
+        copyCaption.data = labels[key];
+    };
     copyStats.append(copyCaption);
     const closeStats = element('button', heading, '×');
-    closeStats.setAttribute('aria-label', labels.stats + ' · ' + labels.close);
+    localize(() => closeStats.setAttribute('aria-label', labels.stats + ' · ' + labels.close));
     const fields = new Map();
     const metrics = ['transfer', 'videoRate', 'fps', 'buffer'];
     for (const key of [...metrics, 'dropped', 'decode', 'status', 'elapsed', 'speed',
                        'stream', 'video', 'display', 'sourceFps', 'audio']) {
         const row = element('div', stats);
-        element('span', row, labels[key]);
+        caption(element('span', row), key);
         let chart;
         if (metrics.includes(key)) {
             chart = element('canvas', row);
@@ -1402,11 +2469,11 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     listen(video, 'seeking', () => { previousFrame = undefined; });
     const measureTransfer = async () => {
         if (statsRequest) return;
-        if (!copying && labels.remoteDirect) return setStat('transfer', '—');
+        if (!api) return setStat('transfer', '—');
         const request = statsRequest = new AbortController();
         const timeout = setTimeout(() => request.abort(), 3000);
         try {
-            const response = await fetch(original + '?stats', {signal: request.signal, cache: 'no-store'});
+            const response = await fetch(api('stats'), {signal: request.signal, cache: 'no-store'});
             if (!response.ok) throw new Error();
             const {bytes} = await response.json();
             if (request !== statsRequest || !Number.isSafeInteger(bytes)) return;
@@ -1487,7 +2554,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             resetStats();
             for (const field of fields.values()) field.history.length = 0;
         } else {
-            copyCaption.data = labels.copyStats;
+            setCopyCaption('copyStats');
             sampleStats();
             fitStats();
             statsFrame = video.requestVideoFrameCallback?.(sampleFrame);
@@ -1500,38 +2567,45 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             await navigator.clipboard.writeText(Array.from(fields, ([key, field]) =>
                 labels[key] + '  ' + [field.value.textContent, field.detail?.textContent]
                     .filter(Boolean).join(' ')).join('\n'));
-            copyCaption.data = labels.copied;
+            setCopyCaption('copied');
         } catch {
-            copyCaption.data = labels.copyFailed;
+            setCopyCaption('copyFailed');
         }
-        setTimeout(() => { copyCaption.data = labels.copyStats; }, 1500);
+        setTimeout(() => { setCopyCaption('copyStats'); }, 1500);
     };
-    const menuAction = (icon, label, action, parent = context) => {
+    const menuAction = (icon, key, action, parent = context) => {
         const button = element('button', parent);
         button.type = 'button';
         setIcon(element('span', button), icon);
-        element('span', button, label);
+        caption(element('span', button), key);
         button.onclick = action;
         return button;
     };
     const copyNotice = element('span', notices);
     copyNotice.hidden = true;
     copyNotice.setAttribute('role', 'status');
+    const showCopyNotice = notice(copyNotice);
     let noticeTimer;
     const copyAction = action => async () => {
         context.hidden = true;
         try {
             await action();
-            copyNotice.textContent = labels.copied;
+            showCopyNotice('copied');
         } catch {
-            copyNotice.textContent = labels.copyFailed;
+            showCopyNotice('copyFailed');
         }
         clearTimeout(noticeTimer);
-        copyNotice.hidden = false;
         noticeTimer = setTimeout(() => { copyNotice.hidden = true; }, 1600);
     };
     const frameBlob = async seconds => {
-        const response = await fetch(original + '?screenshot=' + seconds.toFixed(6), {cache: 'no-store'});
+        if (!api) {
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject()));
+        }
+        const response = await fetch(api('screenshot?time=') + seconds.toFixed(6), {signal: events.signal, cache: 'no-store'});
         if (!response.ok || response.headers.get('content-type') !== 'image/png') throw new Error();
         return response.blob();
     };
@@ -1558,17 +2632,17 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     });
     const frameRow = element('div', context);
     frameRow.className = 'mdc-frame-row';
-    const menuFrame = menuAction('camera', labels.copyFrame, copyFrame(false), frameRow);
+    const menuFrame = menuAction('camera', 'copyFrame', copyFrame(false), frameRow);
     let updateFrameMenu = () => {};
-    if (subtitleLabels.length) {
+    if (subtitleLabels.size) {
         const arrow = element('button', frameRow, '›');
         arrow.className = 'mdc-frame-arrow';
         arrow.type = 'button';
-        arrow.setAttribute('aria-label', labels.copySubFrame);
+        accessible(arrow, 'copySubFrame');
         arrow.setAttribute('aria-haspopup', 'true');
         const sub = element('div', frameRow);
         sub.className = 'mdc-player-panel mdc-stream-menu mdc-frame-sub';
-        const subFrame = menuAction('camera', labels.copySubFrame, copyFrame(true), sub);
+        const subFrame = menuAction('camera', 'copySubFrame', copyFrame(true), sub);
         const hide = () => {
             sub.hidden = true;
             arrow.setAttribute('aria-expanded', 'false');
@@ -1613,13 +2687,13 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         });
         listen(root, 'mdcsubtitlechange', updateFrameMenu);
     }
-    menuAction('clock', labels.copyTime, copyAction(() => {
+    menuAction('clock', 'copyTime', copyAction(() => {
         const ms = Math.round(position() * 1000);
         const two = n => String(Math.floor(n)).padStart(2, '0');
         const time = [ms / 3600000, ms / 60000 % 60, ms / 1000 % 60].map(two).join(':');
         return navigator.clipboard.writeText(time + '.' + String(ms % 1000).padStart(3, '0'));
     }));
-    const menuStats = menuAction('stats', labels.stats, toggleStats);
+    const menuStats = menuAction('stats', 'stats', toggleStats);
     element('kbd', menuStats, 'D');
     listen(root, 'contextmenu', e => {
         if (bar.contains(e.target) || e.target.closest('.mdc-video-titlebar')) return;
@@ -1635,8 +2709,6 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         (menuFrame.disabled ? menuStats : menuFrame).focus({preventScroll: true});
         show();
     });
-    listen(document, 'pointerdown', e => { if (!context.contains(e.target)) context.hidden = true; });
-    listen(window, 'blur', () => { context.hidden = true; });
     let timer;
     const controlAreas = [bar, stats, context, root.querySelector('.mdc-video-titlebar')].filter(Boolean);
     let mouseInPlayer = false;
@@ -1658,7 +2730,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         show();
     };
     if (labels.nativeWindow) useNativeControls();
-    // Quasar closes the dialog on Esc keyup, so consume both key events when exiting fullscreen.
+    // Consume both Escape key events so leaving fullscreen does not also close the player.
     let exitingFullscreen = false, closingContext = false;
     const handleEscape = event => {
         if (event.code === 'Escape' && (!context.hidden || closingContext)) {
@@ -1669,19 +2741,19 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
             root.focus({preventScroll: true});
             return;
         }
-        if (event.code !== 'Escape' || (!nativeFullscreen && !exitingFullscreen)) return;
+        if (event.code !== 'Escape' || (!compact && !nativeFullscreen && !exitingFullscreen)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         exitingFullscreen = event.type === 'keydown';
-        if (exitingFullscreen && nativeFullscreen) fullscreen();
+        if (exitingFullscreen && compact) toggleCompact();
+        else if (exitingFullscreen && nativeFullscreen) fullscreen();
     };
     for (const event of ['keydown', 'keyup']) {
-        window.addEventListener(event, handleEscape, {capture: true, signal: events.signal});
+        root.addEventListener(event, handleEscape, {capture: true, signal: events.signal});
     }
-    root.tabIndex = -1;
     const changeVolume = amount => {
         video.volume = Math.max(0, Math.min(1, video.volume + amount));
-        setMuted(false);
+        host.muted = false;
     };
     const changeDelay = amount => {
         if (delay.parentElement.hidden) return;
@@ -1702,7 +2774,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         ArrowUp: () => changeVolume(0.05),
         ArrowDown: () => changeVolume(-0.05),
         KeyF: fullscreen,
-        KeyM: () => setMuted(!isMuted()),
+        KeyM: toggleMute,
         KeyS: cycleSubtitle,
         KeyA: cycleAudio,
         BracketLeft: () => changeRate(-0.25),
@@ -1735,7 +2807,6 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         }
         show();
     }, {capture: true, signal: events.signal});
-    root.focus({preventScroll: true});
     for (const event of ['timeupdate', 'loadedmetadata', 'durationchange', 'volumechange']) listen(video, event, update);
     listen(video, 'ratechange', updateRate);
     for (const event of ['play', 'pause', 'ended']) listen(video, event, () => { update(); show(); });
@@ -1745,17 +2816,34 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     const captured = {capture: true, signal: events.signal};
     root.addEventListener('pointerdown', event => {
         if (insideControls(event.target)) activePointers.add(event.pointerId);
-        else if (insideControls(document.activeElement)) root.focus({preventScroll: true});
+        else if (insideControls(root.getRootNode().activeElement)) root.focus({preventScroll: true});
         show();
     }, captured);
-    for (const event of ['pointerup', 'pointercancel']) window.addEventListener(event, e => {
+    const releasePointer = e => {
         if (activePointers.delete(e.pointerId)) show();
-    }, captured);
-    listen(window, 'blur', () => {
+    };
+    const resetPointers = () => {
+        context.hidden = true;
         activePointers.clear();
         mouseInPlayer = false;
         show();
-    });
+    };
+    let windowEvents;
+    const bindWindow = () => {
+        windowEvents?.abort();
+        windowEvents = new AbortController();
+        const {signal} = windowEvents;
+        const owner = captionWindow || window;
+        for (const event of ['pointerup', 'pointercancel'])
+            owner.addEventListener(event, releasePointer, {capture: true, signal});
+        owner.addEventListener('pointerdown', e => {
+            if (!e.composedPath().includes(context)) context.hidden = true;
+        }, {signal});
+        owner.addEventListener('blur', resetPointers, {signal});
+    };
+    bindWindow();
+    listen(root, 'mdcwindowchange', () => { bindWindow(); resetPointers(); });
+    events.signal.addEventListener('abort', () => windowEvents.abort(), {once: true});
     const pointerActivity = event => {
         mouseInPlayer = event.pointerType !== 'touch';
         show();
@@ -1773,9 +2861,15 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         // Keep the native controls hidden when hiding them causes a button to lose focus.
         if (root.classList.contains('mdc-controls-visible')) show();
     }));
-    listen(video, 'click', toggle);
+    let dragStart;
+    listen(video, 'mousedown', e => { dragStart = compact ? [e.screenX, e.screenY] : null; });
+    listen(video, 'click', e => {
+        if (dragStart && Math.hypot(e.screenX - dragStart[0], e.screenY - dragStart[1]) > 4) return;
+        toggle();
+    });
     const cleanup = () => {
         if (stopped) return;
+        if (compact) toggleCompact();
         stopped = true;
         if (!stats.hidden) toggleStats();
         clearTimeout(timer);
@@ -1787,17 +2881,17 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         stopTranscodeFeed?.();
         events.abort();
         statsLayout.disconnect();
-        observer.disconnect();
+        clearTimeout(noticeTimer);
         video.pause();
         video.removeAttribute('src');
         video.load();
     };
-    const observer = new MutationObserver(() => { if (!root.isConnected) cleanup(); });
-    observer.observe(document.body, {childList: true, subtree: true});
+
     listen(root, 'mdcplayerclose', cleanup);
     const downloadInfo = element('span', clockRow);
     downloadInfo.className = 'mdc-download-info';
-    const playableLabel = element('span', downloadInfo, labels.playable + ' ');
+    const playableLabel = element('span', downloadInfo);
+    localize(() => { playableLabel.textContent = labels.playable + ' '; });
     playableLabel.className = 'mdc-playable-label';
     const playableTime = element('span', downloadInfo);
     downloadInfo.hidden = true;
@@ -1870,11 +2964,11 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     };
     const waitDownload = when => {
         if (waitingAt !== null) return;
-        resumeDownload = playAfterSeek ?? true;
+        resumeDownload = playAfterSeek ?? (requested || !video.paused);
         waitingAt = Math.max(0, when);
         cancelSeek();
         video.pause();
-        report(labels.waitDownload);
+        report('waitDownload');
         update();
         continueDownload();
     };
@@ -1891,6 +2985,13 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         if (island && waitingAt >= island.end - 1 && island.more) return;
         const extended = island && island.end > loadedEnd && island.end > waitingAt + 1;
         if ((!extended && download.revision === loadedRevision) || download.ready === false) return;
+        // A revision may be just one 16 KiB block. Reopening FFmpeg on every
+        // revision repeatedly drains the same keyframe before playback resumes.
+        if (download.active && Number.isFinite(download.playable) && (!island || island.more)) {
+            const ahead = availableEnd - waitingAt;
+            const target = Math.max(3, 4 * video.playbackRate);
+            if (ahead < target && !(download.stalled && ahead >= 1.5)) return;
+        }
         loadedEnd = availableEnd;
         const when = waitingAt;
         waitingAt = null;
@@ -1913,6 +3014,7 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         updateSourceOptions();
         if (state.active) {
             paintDownload();
+            update();
             void extendWindow();
             if (changed && probed && (!copying || encoding) && info.remux && waitingAt === null) {
                 seekStream(String(chosen), clamp(position()), wantsPlayback());
@@ -1929,14 +3031,14 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         watching = true;
         clearTimeout(watchTimer);
         try {
-            const playbackPriority = observations % 4 !== 3 && (waitingAt !== null ||
+            const playbackPriority = !download.scanning && observations % 4 !== 3 && (waitingAt !== null ||
                 (!video.paused && !video.ended && video.readyState < video.HAVE_FUTURE_DATA));
-            const query = playbackPriority ? '?availability=playback' : '?availability';
-            const response = await fetch(original + query, {signal: events.signal, cache: 'no-store'});
-            if (response.status === 410) {
+            const query = playbackPriority ? 'availability?priority=playback' : 'availability';
+            const response = await fetch(api(query), {signal: events.signal, cache: 'no-store'});
+            if ([404, 410].includes(response.status)) {
                 download.complete = true;
                 video.pause();
-                report(labels.failed);
+                report('failed');
                 return;
             }
             if (response.ok && !stopped) receiveDownload(await response.json());
@@ -1944,7 +3046,9 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         finally {
             watching = false;
             observations++;
-            const interval = download.active ? (download.stalled ? 5000 : 1000) : [1000, 2000, 7000][observations];
+            const interval = !download.active ? [1000, 2000, 7000][observations]
+                : Number.isFinite(download.playable) ? (download.scanning ? 200 : download.stalled ? 1200 : 500)
+                : download.stalled ? 5000 : 1000;
             if (!stopped && !download.complete && interval) watchTimer = setTimeout(observe, interval);
         }
     };
@@ -1955,12 +3059,12 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
     for (const event of ['progress', 'durationchange', 'loadedmetadata', 'emptied', 'seeked'])
         listen(video, event, refreshTrack);
     if (labels.localWatch) {
-        watchTimer = setTimeout(observe, 1000);
+        watchTimer = setTimeout(observe, initial.availability?.scanning ? 200 : 1000);
 
         listen(video, 'timeupdate', () => {
             if (download.active && Number.isFinite(download.playable) && (!island || island.more) && !video.paused &&
                 waitingAt === null && !video.seeking && !switchingSource && playAfterSeek === null &&
-                position() >= availableEnd - Math.max(.85, video.playbackRate * .5)) {
+                position() >= availableEnd - Math.max(.25, video.playbackRate * .25)) {
                 loadedRevision = download.revision;
                 waitDownload(Math.min(position(), availableEnd));
             }
@@ -1985,22 +3089,260 @@ function initialize(id, mediaPath, direct, labels, subtitleLabels, attempts = 0)
         });
     }
     listen(root, 'mdcprobe', async () => {
-        if (probing) return;
+        if (!api || probing) return;
         probing = true;
         lastProbe = performance.now();
         let detail = {};
         try {
-            const response = await fetch(original + '?probe', {signal: events.signal});
+            const response = await fetch(api('info'), {signal: events.signal});
             if (response.ok) detail = await response.json();
         } catch { /* Native playback remains available. */ }
         probing = false;
         if (!stopped && root.isConnected) root.dispatchEvent(new CustomEvent('mdcmediainfo', {detail}));
     });
-    if (direct) {
-        video.src = original;
-        video.play().catch(show);
-    } else report(labels.reading);
-    root.dispatchEvent(new CustomEvent('mdcprobe'));
+    bindPipTimeline(video, events.signal, () => {
+        if (switchingSource || playAfterSeek !== null || pendingSeek !== null || waitingAt !== null) return null;
+        // Fragmented MP4 reports the buffered fragment length, not the movie length.
+        const length = copying ? info.duration : video.duration;
+        return {duration: length, position: base + video.currentTime, remux: copying};
+    }, jump);
+    localize(renderMode);
+    const setLanguage = messages => {
+        Object.assign(labels, messages);
+        for (const render of bindings) render();
+        describeVideo();
+        checkAudio();
+        paintDownload();
+        update();
+    };
+    if (!direct) report('reading');
+    root.dispatchEvent(new CustomEvent('mdcmediainfo', {detail: initial}));
     update();
     show();
+    return {position, duration, jump, setLanguage, setPlayback, isMuted, setMuted, playbackRate,
+        setPlaybackRate(value) {
+            video.defaultPlaybackRate = value;
+            (preroll || video).playbackRate = value;
+            updateRate();
+        }};
+
 }
+
+export class MDCPlayer extends HTMLElement {
+    static observedAttributes = ['src', 'provider', 'controls', 'language', 'muted', 'no-blur'];
+    #video = document.createElement('video');
+    #request;
+    #ready;
+    #intent = 0;
+    #revoked = new Set();
+    #controller;
+    #root;
+    labels = {};
+
+    constructor() {
+        super();
+        const shadow = this.attachShadow({mode: 'open'});
+        const style = document.createElement('style');
+        style.textContent = styles;
+        shadow.append(style);
+    }
+
+    connectedCallback() { this.#load(); }
+    disconnectedCallback() { this.#reset(); }
+    attributeChangedCallback(name, oldValue, value) {
+        if (value === oldValue) return;
+        if (name === 'muted') {
+            const muted = value !== null;
+            if (this.#controller) this.#controller.setMuted(muted);
+            else this.#video.muted = muted;
+        } else if (name === 'language') {
+            this.#translate();
+        } else if (name === 'no-blur') {
+            this.#root?.classList.toggle('no-blur', value !== null);
+        } else if (name === 'controls') {
+            if (this.#root) this.#root.classList.toggle('no-controls', value === null);
+        } else if (this.isConnected) this.#load();
+    }
+
+    #reset() {
+        this.#intent++;
+        this.#revoked.clear();
+        this.#ready = undefined;
+        this.#controller = undefined;
+        this.#root?.dispatchEvent(new Event('mdcplayerclose'));
+        this.#request?.abort();
+        this.#root?.remove();
+        this.#root = undefined;
+    }
+
+    #load() {
+        this.#reset();
+        if (!this.src) return;
+        this.#request = new AbortController();
+        const {signal} = this.#request;
+        const root = this.#root = document.createElement('section');
+        root.className = 'mdc-video-player';
+        root.tabIndex = 0;
+        root.classList.toggle('no-controls', !this.hasAttribute('controls'));
+        root.classList.toggle('no-blur', this.hasAttribute('no-blur'));
+        root.setAttribute('part', 'player');
+        const viewport = document.createElement('div');
+        viewport.className = 'mdc-video-viewport';
+        const previous = this.#video;
+        const video = this.#video = document.createElement('video');
+        video.playsInline = true;
+        video.volume = previous.volume;
+        video.muted = this.hasAttribute('muted');
+        video.defaultPlaybackRate = video.playbackRate = previous.defaultPlaybackRate;
+        video.setAttribute('part', 'video');
+        viewport.append(video);
+        root.append(viewport);
+        this.shadowRoot.append(root);
+        for (const name of ['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended',
+                            'error', 'volumechange', 'ratechange', 'seeked', 'waiting', 'playing']) {
+            video.addEventListener(name, () => this.dispatchEvent(new Event(name)), {signal});
+        }
+        for (const name of ['mdcprevious', 'mdcnext', 'mdcfullscreen', 'mdcpip', 'mdcsubtitlefontscale']) {
+            root.addEventListener(name, e => this.dispatchEvent(new CustomEvent(name, {detail: e.detail})), {signal});
+        }
+        this.#ready = this.#resolve(root, signal);
+        this.#ready.catch(() => {
+            if (!signal.aborted) {
+                const status = document.createElement('p');
+                status.setAttribute('role', 'alert');
+                status.textContent = this.#messages().failed;
+                root.classList.remove('no-controls');
+                status.style.cssText = 'position:absolute;top:50%;width:100%;text-align:center';
+                root.append(status);
+                this.dispatchEvent(new Event('error'));
+            }
+        });
+    }
+
+    #messages() {
+        const language = (this.getAttribute('language') || navigator.language).toLowerCase().replaceAll('_', '-');
+        return {...translations[aliases[language] || aliases[language.split('-')[0]] || 'en'], ...this.labels};
+    }
+
+    #translate() {
+        if (!this.#root) return;
+        const messages = this.#messages();
+        const close = this.#root.querySelector('.mdc-demo-close');
+        if (close) {
+            close.title = messages.close;
+            close.setAttribute('aria-label', messages.close);
+        }
+        const alert = this.#root.querySelector('[role=alert]');
+        if (alert) alert.textContent = messages.failed;
+        this.#controller?.setLanguage(messages);
+    }
+
+    async #resolve(root, signal) {
+        const intent = this.#intent;
+        const native = this.provider === 'native';
+        root.classList.add('mdc-controls-visible');
+        if (this.hasAttribute('closable') || this.title) {
+            const header = document.createElement('header');
+            header.className = 'mdc-video-titlebar';
+            if (this.hasAttribute('closable')) {
+                const close = document.createElement('button');
+                close.className = 'mdc-demo-close';
+                close.textContent = '×';
+                close.onclick = () => this.dispatchEvent(new Event('mdcclose'));
+                root.addEventListener('keydown', event => {
+                    if (event.code !== 'Escape' || event.defaultPrevented || event.repeat ||
+                        root.getRootNode().fullscreenElement || root.classList.contains('mdc-compact')) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    close.click();
+                }, {signal});
+                header.append(close);
+            }
+            const title = document.createElement('span');
+            title.id = 'player-title';
+            title.textContent = this.title;
+            header.append(title);
+            root.append(header);
+        }
+        this.#translate();
+        const url = new URL(this.src, this.baseURI);
+        let info = {direct: true, subtitles: []};
+        let api;
+        if (!native) {
+            if (this.provider !== 'mdc' || url.origin !== location.origin || url.search || url.hash)
+                throw new TypeError('Invalid media resource');
+            if (!url.pathname.endsWith('/')) url.pathname += '/';
+            api = path => new URL(path, url).href;
+            const response = await fetch(api('info'), {signal, redirect: 'error'});
+            if (!response.ok) throw new Error('Media unavailable');
+            info = await response.json();
+            signal.throwIfAborted();
+        }
+        info.subtitles = info.subtitles.filter(track => !this.#revoked.has(track.id));
+        const labels = {...this.#messages(), localWatch: info.localWatch, preferDirect: native || info.localWatch,
+            partial: !!info.availability?.active, variableDuration: info.variableDuration,
+            deferPlayback: !info.direct, nativeWindow: this.hasAttribute('native-window'),
+            nativeFullscreen: this.hasAttribute('native-fullscreen'),
+            previous: this.hasAttribute('previous'), following: this.hasAttribute('next'),
+            subtitleScale: Math.min(200, Math.max(50, Number(this.getAttribute('subtitle-scale')) || 100)),
+            subtitleScaleMin: 50, subtitleScaleMax: 200, subtitleOrder: (info.subtitleOrder || []).filter(id => !this.#revoked.has(id)),
+            pgsTracks: info.subtitles.filter(t => t.format === 'pgs').map(t => t.id), version};
+        let subtitle;
+        root.addEventListener('mdcsubtitlechange', async ({detail: {index, serial}}) => {
+            subtitle?.abort();
+            if (index < 0) return;
+            const request = subtitle = new AbortController();
+            let data = {};
+            try {
+                const response = await fetch(api('subtitles/' + index), {signal: request.signal});
+                if (response.ok) data = await response.json();
+            } catch { /* The controls handle unavailable tracks. */ }
+            if (!request.signal.aborted && !signal.aborted)
+                root.dispatchEvent(new CustomEvent('mdcsubtitleresult', {detail: {...data, serial}}));
+        }, {signal});
+        signal.addEventListener('abort', () => subtitle?.abort(), {once: true});
+        this.#controller = initialize(root, native ? url.href : api('file'), api, info, labels,
+                                      this.hasAttribute('autoplay') && intent === this.#intent);
+    }
+
+    async play() {
+        const intent = this.#intent;
+        if (this.#ready) await this.#ready;
+        if (intent !== this.#intent) throw new DOMException('Playback cancelled', 'AbortError');
+        if (!this.#controller) throw new DOMException('No source', 'NotSupportedError');
+        return this.#controller.setPlayback(true);
+    }
+    pause() {
+        this.#intent++;
+        this.#controller?.setPlayback(false);
+    }
+    revokeSubtitles(indices) {
+        for (const index of indices) this.#revoked.add(index);
+        this.#root?.dispatchEvent(new CustomEvent('mdcsubtitlerevoke', {detail: indices}));
+    }
+    get controls() { return this.hasAttribute('controls'); }
+    set controls(value) { this.toggleAttribute('controls', value); }
+    get src() { return this.getAttribute('src') || ''; }
+    set src(value) { this.setAttribute('src', value); }
+    get provider() { return this.getAttribute('provider') || 'native'; }
+    set provider(value) { this.setAttribute('provider', value); }
+    get duration() { return this.#controller?.duration() || this.#video.duration; }
+    get paused() { return this.#video.paused; }
+    get currentTime() { return this.#controller?.position() ?? this.#video.currentTime; }
+    set currentTime(value) {
+        if (!Number.isFinite(value)) throw new TypeError('Invalid time');
+        if (this.#controller) this.#controller.jump(value);
+        else this.#ready?.then(() => this.#controller?.jump(value), () => {});
+    }
+    get volume() { return this.#video.volume; }
+    set volume(value) { this.#video.volume = value; }
+    get muted() { return this.#controller?.isMuted() ?? this.#video.muted; }
+    set muted(value) { this.toggleAttribute('muted', Boolean(value)); }
+    get playbackRate() { return this.#controller?.playbackRate() ?? this.#video.playbackRate; }
+    set playbackRate(value) {
+        if (this.#controller) this.#controller.setPlaybackRate(value);
+        else this.#video.defaultPlaybackRate = this.#video.playbackRate = value;
+    }
+}
+
+customElements.define('mdc-player', MDCPlayer);

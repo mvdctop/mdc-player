@@ -32,7 +32,6 @@ from .probe import (
 )
 from .tools import expected_files, open_verified, prepare_media, spawn_media
 
-MEDIA_PREFIX = "/_mdc/media/"
 
 
 _remux_lock = Lock()
@@ -65,7 +64,9 @@ class PlayerAwareGZipMiddleware(GZipMiddleware):
             prefix = scope.get("root_path", "").rstrip("/")
             if prefix and path.startswith(prefix + "/"):
                 path = path[len(prefix):]
-            if path.startswith(MEDIA_PREFIX):
+            if (
+                path.endswith(("/file", "/stream")) and path.rsplit("/", 4)[-4:-2] == ["v1", "media"]
+            ):
                 return await self.app(scope, receive, send)
         return await super().__call__(scope, receive, send)
 
@@ -319,6 +320,9 @@ class PlayerStreams:
         return True
 
     async def probe(self):
+        return JSONResponse(await self.metadata(), headers={"Cache-Control": "no-store"})
+
+    async def metadata(self):
         async with self.lock:
             monitor = self.monitor
             revision = monitor.revision if monitor else 0
@@ -338,7 +342,7 @@ class PlayerStreams:
             data = {k: v for k, v in self.info.items() if k != "_limit"}
             if monitor:
                 data["availability"] = monitor.snapshot()
-        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+        return data
 
     async def open(self, request):
         params = request.query_params

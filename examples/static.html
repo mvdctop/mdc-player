@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MDC Player</title>
+<script type="module" src="../src/mdc_player/frontend/mdc-player.js"></script>
+<input type="file" accept="video/mp4">
+<mdc-player controls style="display:block;width:min(100%,960px)"></mdc-player>
+<script>
+const player = document.querySelector('mdc-player');
+document.querySelector('input').onchange = ({target}) => {
+    if (!target.files.length) return;
+    URL.revokeObjectURL(player.src);
+    player.src = URL.createObjectURL(target.files[0]);
+};
+</script>

@@ -1,4 +1,4 @@
-"""Direct-play recovery in Chrome with deterministic media and probe failures."""
+"""Direct-play recovery against examples/demo_web.py with deterministic probe failures."""
 import re
 
 from playwright.sync_api import expect, sync_playwright
@@ -21,26 +21,27 @@ def check(browser, *, early=False, remux=True, code=3, closed=False):
             copies.append(route.request.url)
             route.abort()
 
-    page.route(re.compile(r"/_mdc/media/[^/?]+\?audio="), copy_or_locate)
+    page.route(re.compile(r"/player/v1/media/[^/?]+/stream\?audio="), copy_or_locate)
 
     def probe(route):
-        if early:
-            video.evaluate(ERROR, code)
-            if closed:
-                page.locator(".q-dialog").get_by_role("button", name="Close").click()
+        if closed:
+            page.keyboard.press("Escape")
         route.fulfill(json={
-            "codec": "h264", "duration": 6, "remux": remux, "missing": not remux,
+            "direct": True, "localWatch": True, "subtitles": [], "codec": "h264", "duration": 6, "remux": remux, "missing": not remux,
             "audio": [{"index": 2, "codec": "aac", "label": "AAC", "default": True}],
         })
 
-    page.route(re.compile(r"/_mdc/media/[^/?]+\?probe$"), probe)
+    page.route(re.compile(r"/player/v1/media/[^/?]+/info$"), probe)
     page.goto("http://127.0.0.1:18081")
     page.get_by_text("Play", exact=True).click()
     video = page.locator("video")
     if closed:
         expect(video).to_have_count(0)
-    elif not early:
-        page.wait_for_function("document.querySelector('video')?.currentTime > 0.35")
+    elif early:
+        page.locator(".mdc-video-controls").wait_for()
+        video.evaluate(ERROR, code)
+    else:
+        page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > 0.35")
         assert not copies, copies
         assert "?" not in video.evaluate("v => v.currentSrc")
         if code is not None:

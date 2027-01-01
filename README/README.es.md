@@ -1,16 +1,15 @@
-# MDC Player – Reproductor de vídeo web avanzado en Python para NiceGUI
+# MDC Player · Web Components + Starlette
 
 > Esta página puede estar desactualizada con respecto a la [versión en inglés](../README.md).
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español**
 
-[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
+[![MDC Player v0.3.0](https://img.shields.io/badge/MDC%20Player-v0.3.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
-[![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![MIT](https://img.shields.io/badge/License-MIT-7651B5)](../LICENSE)
 
-MDC Player es un reproductor independiente de vídeo basado en la web para NiceGUI. Admite reproducción en el navegador, remultiplexado con FFmpeg, selección de audio y subtítulos, navegación por capítulos y una barra de controles propia.
+El componente web reproduce URLs compatibles con el navegador. Con Starlette y FFmpeg también admite remultiplexado, transcodificación, cambio de pista de audio y subtítulos.
 
 MDC Player es un componente de código abierto de [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture).
 
@@ -18,37 +17,26 @@ MDC Player es un componente de código abierto de [mvdctop/Movie_Data_Capture](h
 
 ## Inicio rápido
 
-Usa Python 3.12+. Guarda un archivo `demo.mp4` compatible con tu navegador en la raíz del repositorio y ejecuta allí estos comandos. La reproducción directa funciona sin FFmpeg.
+```html
+<script type="module" src="/assets/mdc-player.js"></script>
+<mdc-player src="/movies/demo.mp4" controls language="es"></mdc-player>
+```
+
+[mdc-player.js](../src/mdc_player/frontend/mdc-player.js) · [static.html](../examples/static.html)
+
+Al cambiar `language` durante la reproducción se actualizan los controles sin perder la posición, la pista de audio ni los subtítulos seleccionados. El atributo `muted`, `player.muted` y el botón de silencio se mantienen sincronizados. Elimina el atributo para activar el sonido.
+
+Ejecuta la demo desde la raíz del repositorio y abre http://127.0.0.1:18081. Úsala solo en local con archivos de confianza.
 
 ```sh
-python -m pip install .
-python examples/basic.py
+python -m pip install ".[demo]"
+python examples/demo_web.py --language es "demo.mp4" "next.mkv"
 ```
-
-Abre [la demostración](http://127.0.0.1:18081).
-
-En una función asíncrona de NiceGUI, pasa a `play()` un origen de confianza (archivo local, ruta UNC de Windows o URL HTTP(S) o RTSP). Usa cadenas para las URL. Las rutas relativas parten del directorio de trabajo. La cuenta del servidor necesita permiso de lectura en la carpeta compartida. Configura `storage_secret` en `ui.run()`. Cada llamada reutiliza y devuelve el reproductor de la página. Para entradas de usuarios, limita los archivos con `MDCPlayer(allow_local=check)` y valida por separado los destinos remotos.
-
-```python
-from mdc_player import play
-
-async def start():
-    await play("demo.mp4")
-    # await play(r"\\nas\media\movie.mkv")
-    # await play("https://media.example/video.mp4", allow_remote=True)
-    # await play("rtsp://camera.example/live", allow_remote=True)
-```
-
-### Idioma de las demos
-
-Las demos web y de ventana nativa se abren en inglés. Elige el idioma en el desplegable antes de reproducir o usa `--language`. Ejecuta uno de estos comandos desde la raíz del repositorio. Para la ventana nativa, ejecuta antes `python -m pip install ".[native]"`. Al iniciarse desde el código fuente, ambas demos dan prioridad al directorio `src` del proyecto.
 
 ```sh
-python examples/demo_web.py --language es
-python examples/demo_native_window.py --language es
+python -m pip install ".[native]"
+python examples/demo_native_window.py --language es "demo.mp4"
 ```
-
-Las demos arrancan sin FFmpeg. Las funciones locales de FFmpeg requieren que tanto `ffmpeg` como `ffprobe` incluyan `fd` en la salida de `-protocols`. Si `examples/test.mkv` requiere transcodificación, instala `ffmpeg` y `ffprobe`. Las demos son para uso local individual: antes del análisis se limita la ruta a la carpeta del archivo inicial o, si no está disponible, al directorio de trabajo. No las expongas como servicio compartido. Indica la URL remota al arrancar.
 
 ## Formatos y compatibilidad
 
@@ -67,18 +55,7 @@ La reproducción HEVC depende del navegador, del sistema operativo y del disposi
 
 ### URL remotas, RTSP y `.strm`
 
-> Utiliza solo fuentes de confianza. `allow_remote` comprueba únicamente la URL inicial. Limita las conexiones salientes de FFmpeg y ffprobe en la red para cubrir las redirecciones y los cambios de DNS. No se admiten URL HTTP(S) con credenciales ni listas de reproducción remotas. Las demos ocultan la URL inicial en el campo de entrada, pero el navegador recibe la URL en la reproducción directa por HTTP(S).
-
-Las fuentes remotas están desactivadas por defecto: la aplicación debe habilitarlas. Incluso en reproducción directa, el servidor analiza el medio si dispone de las herramientas.
-
-`MDCPlayer.open()` también acepta URL multimedia `http://` y `https://`. Los MP4, M4V y WebM compatibles con el navegador se reproducen directamente; el resto de medios HTTP se leen mediante FFmpeg. Las fuentes `rtsp://` siempre se remultiplexan con FFmpeg y la dirección RTSP no se expone al navegador.
-
-Abre el puntero UTF-8 con `await player.open("camera.strm")`. La primera línea que no esté vacía ni sea un comentario indica una URL o un archivo local. Cada ruta relativa parte del directorio de su puntero. Se permiten hasta ocho punteros de 64 KiB cada uno, sin ciclos.
-
-```text
-https://media.example/video.mp4
-```
-
+La reproducción remota requiere allow_remote y FFmpeg. Restringe el tráfico saliente, incluidas las redirecciones. Cada referencia .strm se comprueba por separado.
 
 ### Reproducir durante la descarga
 
@@ -96,7 +73,7 @@ Detén la demostración básica y comprueba que `ffmpeg` y `ffprobe` estén en `
 
 ```sh
 python tests/remux_smoke.py
-python examples/advanced.py
+python examples/demo_web.py demo.mkv
 ```
 
 ## Subtítulos compatibles
@@ -110,21 +87,19 @@ python examples/advanced.py
 
 El reproductor prueba los subtítulos externos antes que los incorporados y da prioridad a las pistas con `default=True` dentro de cada grupo. El retardo de texto y PGS admite valores de −600 a +600 segundos. Los valores positivos retrasan la aparición del subtítulo. El tamaño del texto sin estilo se puede ajustar entre el 50 % y el 200 %.
 
-Pasa las pistas que seleccione la aplicación anfitriona a `open(..., subtitles=...)`. Para una pista incorporada, indica el archivo de vídeo en `path`. Usa en `stream` el índice relativo entre las pistas de subtítulos, comenzando en cero. Para usar el índice absoluto del flujo en el contenedor, indica `absolute_stream=True`. PGS requiere el índice absoluto y `format="pgs"`. El ejemplo supone que los archivos existen y que las pistas incorporadas tienen los índices indicados.
+Pasa las pistas que seleccione la aplicación anfitriona a `register(..., subtitles=...)`. Para una pista incorporada, indica el archivo de vídeo en `path`. Usa en `stream` el índice relativo entre las pistas de subtítulos, comenzando en cero. Para usar el índice absoluto del flujo en el contenedor, indica `absolute_stream=True`. PGS requiere el índice absoluto y `format="pgs"`. El ejemplo supone que los archivos existen y que las pistas incorporadas tienen los índices indicados.
 
 ```python
 from mdc_player import PlaybackSubtitle
 
-
-async def play_demo(player):
-    await player.open(
-        "demo.mkv",
-        subtitles=[
-            PlaybackSubtitle("demo.srt", "SRT externo"),
-            PlaybackSubtitle("demo.mkv", "Texto incorporado", stream=0),
-            PlaybackSubtitle("demo.mkv", "PGS", stream=4, absolute_stream=True, format="pgs"),
-        ],
-    )
+handle = await server.register(
+    movie, owner=session_id, discover=False,
+    subtitles=[
+        PlaybackSubtitle(sidecar, "SRT"),
+        PlaybackSubtitle(movie, "Text", stream=0),
+        PlaybackSubtitle(movie, "PGS", stream=4, absolute_stream=True, format="pgs"),
+    ],
+)
 ```
 
 ## Atajos de teclado
@@ -143,62 +118,38 @@ Los atajos funcionan cuando el reproductor tiene el foco. Los deslizadores, camp
 | `Z` / `X` | Reducir o aumentar el retardo de subtítulos en 0,1 segundos |
 | `I` | Abrir o cerrar los ajustes |
 | `D` | Mostrar u ocultar las estadísticas en vivo |
-| `P` / `N` | Abrir el episodio anterior o siguiente si la aplicación ofrece la función correspondiente |
-| `Esc` | Salir de la pantalla completa o cerrar el reproductor |
+| `P` / `N` | Episodio anterior / siguiente (`previous` → `mdcprevious`, `next` → `mdcnext`) |
+| `Esc` | Salir de pantalla completa o cerrar (`closable` → `mdcclose`) |
 
-Haz clic derecho para copiar un fotograma o la posición de reproducción. El portapapeles requiere HTTPS o localhost. Las capturas requieren FFmpeg y tienen una resolución máxima de 1920 × 1080.
+Haz clic derecho para copiar un fotograma o la posición de reproducción. El portapapeles requiere HTTPS o localhost. El modo nativo usa Canvas para capturar vídeos del mismo origen a su resolución original. El navegador puede bloquear las capturas de otros orígenes. El modo MDC requiere FFmpeg y limita las capturas a 1920 × 1080.
 
 ### Estadísticas en vivo
 
-La tasa de transferencia (MB/s) mide los datos enviados por el servidor y excluye la reproducción remota directa. El navegador estima la tasa de bits del vídeo (Mb/s).
+La tasa de transferencia (MB/s) mide los datos enviados por el servidor. El navegador estima la tasa de bits del vídeo (Mb/s).
 
-## Integración con NiceGUI
+## HTTP API · ASGI
 
-Crea un reproductor por página. El acceso a archivos y URL está desactivado por defecto. La función síncrona `allow_local(path)` debe devolver `True` solo para rutas autorizadas. Comprueba la ruta absoluta y la canónica de vídeos, punteros y subtítulos. Evita bloquear los hilos de trabajo y el bucle de eventos. Usa `allow_remote` para las URL.
-
-`await player.track_counts(media)` devuelve `(pistas de audio, pistas de subtítulos)` o `None` para medios remotos o que no se pueden analizar. Usa el mismo `ResolvedMedia` para ambas consultas y para `open()`.
+Monta MediaServer en la aplicación. Comprueba los permisos de la sesión antes de registrar el archivo. Añade el prefijo público a handle.url y revoca el acceso al cerrar.
 
 ```python
-from pathlib import Path
-from secrets import token_urlsafe
+from mdc_player import MediaServer
 
-from nicegui import ui
-from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
+server = MediaServer(resolve_owner=resolve_owner, allow_local=policy)
+app.mount("/player", server)
 
-
-@ui.page("/")
-def index():
-    folder = Path.cwd().resolve()
-    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
-
-    async def play():
-        media = await player.resolve_media("demo.mp4")
-        tracks = await player.embedded_subtitles(media)
-        player.set_subtitle_scale(100)
-        await player.open(media, title="Demo", subtitles=tracks)
-
-    ui.button("Play", on_click=play)
-    ui.button("Close", on_click=player.close)
-
-
-ui.run(
-    host="127.0.0.1",
-    storage_secret=token_urlsafe(),
-    gzip_middleware_factory=PlayerAwareGZipMiddleware,
-)
+async def open_movie(movie, session_id):
+    handle = await server.register(movie, owner=session_id)
+    return handle, "/player/" + handle.url
 ```
 
-### Configuración de la aplicación anfitriona
+```html
+<script type="module" src="/player/mdc-player.js"></script>
+<mdc-player provider="mdc" src="/player/v1/media/abc123" controls></mdc-player>
+```
 
-- **Medios y sesión.** Usa un `storage_secret` privado para firmar la sesión del navegador y proporciona solo archivos locales autorizados bajo `allow_local`. Las pestañas de una misma sesión pueden compartir el acceso a las URL de medios activas. Al cambiar de archivo o cerrar el reproductor, dejan de funcionar las URL anteriores de medios y PGS. Usa `PlayerAwareGZipMiddleware` para excluir el flujo de reproducción de la compresión GZip.
-- **Navegación entre episodios.** Pasa las funciones sin argumentos `previous` y `following` a `open()`. Pueden ser síncronas o asíncronas. El reproductor muestra solo los controles para los que se haya proporcionado una función.
-- **Textos, preferencias y pantalla completa.** Pasa `language="en"`, `"zh-Hans"`, `"zh-Hant"`, `"ja"`, `"ko"` o `"es"` para usar los textos integrados en inglés, chino simplificado, chino tradicional, japonés, coreano o español. `translate(key)` sigue permitiendo sobrescribir textos individuales y usa el idioma seleccionado como alternativa. Usa `subtitle_font_scale` para restaurar el tamaño inicial y `on_subtitle_font_scale(percent)` para guardar cambios. Se utiliza la pantalla completa del navegador por defecto. Una aplicación con ventana nativa puede gestionar su estado con `on_fullscreen(enabled)`. `player.set_language("es")` cambia el idioma a español en la siguiente llamada a `open()` y conserva las traducciones personalizadas.
+Para cada identificador nuevo, solicita `GET info` y confirma que `remux=true` antes de solicitar `GET stream`. Si solicitas el flujo antes, recibirás HTTP 410. El componente sigue este orden automáticamente.
 
-Tras modificar los permisos locales, llama a `player.refresh_permissions()` para invalidar los objetos resueltos y retirar vídeos y subtítulos sin autorización. Usa `await player.close()` para detener una sesión remota.
-
-`MDCPlayer(allow_remote=check)` llama a una función síncrona o asíncrona con la URL inicial HTTP(S) o RTSP, incluso si procede de un archivo. Debe devolver `True`. Sin función, la reproducción remota está desactivada. Restringe por separado las conexiones salientes para redirecciones y recursos anidados. La caché de análisis HTTP(S) dura 60 segundos. RTSP no se comparte entre sesiones.
-
-Importa `from mdc_player import set_remux_limit` y llama a `set_remux_limit(4)` para permitir cuatro remultiplexaciones simultáneas por proceso. Las solicitudes adicionales reciben HTTP 503. Las existentes continúan. `set_remux_limit(None)` restaura el valor predeterminado sin límite. Se excluyen el análisis, las capturas y la extracción de subtítulos.
+`await server.revoke(handle)` · [Starlette](../examples/starlette_demo.py)
 
 ## Compilación y comprobación de los archivos empaquetados
 
@@ -234,21 +185,18 @@ El resultado esperado está vacío.
 
 ## Verificación
 
-La reproducción en el navegador se probó en Windows 10 con Chrome, Python 3.12, NiceGUI 3.10.0 y FFmpeg 9.1. La comprobación abarcó la reproducción directa, dos pistas de audio, capítulos, subtítulos de texto y PGS, y la búsqueda en MPEG-TS. Las pruebas con FFmpeg también comprueban la corrección de marcas de tiempo de H.264 y HEVC en MP4, MKV, TS y M2TS. Tras la instalación, ejecuta las pruebas sin conexión.
+Añade `ffmpeg` y `ffprobe` a `PATH`. `component_smoke.py` usa Chromium de Playwright. Para ejecutar `subtitle_browser_smoke.py` y `download_smoke.py`, instala Google Chrome por separado.
 
 ```sh
+python -m pip install ".[dev,demo]"
 python -m unittest discover -s tests
-```
-
-Con Chrome, FFmpeg y ffprobe instalados, ejecuta estas pruebas desde la raíz del repositorio. Comprueban la copia de fotogramas con subtítulos, el desplazamiento del panel, la detección de archivos en crecimiento y preasignados, los saltos y la reanudación automática.
-
-```sh
+python tests/http_smoke.py
 python -m pip install ".[browser-tests]"
+python -m playwright install chromium
+python tests/component_smoke.py
 python tests/subtitle_browser_smoke.py
 python tests/download_smoke.py
 ```
-
-[basic.py](../examples/basic.py) · [advanced.py](../examples/advanced.py) · [MIT](../LICENSE)
 
 ## Patrocinio
 

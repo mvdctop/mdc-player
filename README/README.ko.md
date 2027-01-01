@@ -1,16 +1,15 @@
-# MDC Player – NiceGUI용 고급 Python 웹 동영상 플레이어
+# MDC Player · Web Components + Starlette
 
 > 이 페이지는 [영어판](../README.md)보다 업데이트가 늦을 수 있습니다.
 
 [English](../README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md)
 
-[![MDC Player v0.2.0](https://img.shields.io/badge/MDC%20Player-v0.2.0-0E8870)](../pyproject.toml)
+[![MDC Player v0.3.0](https://img.shields.io/badge/MDC%20Player-v0.3.0-0E8870)](../pyproject.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](../pyproject.toml)
-[![NiceGUI 3.10.0](https://img.shields.io/badge/NiceGUI-3.10.0-2563EB)](https://nicegui.io/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![MIT](https://img.shields.io/badge/License-MIT-7651B5)](../LICENSE)
 
-MDC Player는 NiceGUI용 독립형 웹 기반 동영상 플레이어입니다. 브라우저 직접 재생, FFmpeg 리먹싱, 오디오·자막 트랙 전환, 챕터 이동, 자체 재생 컨트롤을 지원합니다.
+웹 컴포넌트만으로 브라우저가 지원하는 URL을 재생할 수 있습니다. Starlette와 FFmpeg를 연결하면 리먹싱, 트랜스코딩, 오디오 전환 및 자막을 사용할 수 있습니다.
 
 MDC Player는 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data_Capture)의 오픈 소스 구성 요소입니다.
 
@@ -18,37 +17,26 @@ MDC Player는 [mvdctop/Movie_Data_Capture](https://github.com/mvdctop/Movie_Data
 
 ## 빠른 시작
 
-Python 3.12+를 사용하세요. 브라우저에서 재생할 수 있는 `demo.mp4`를 저장소 루트에 놓고 해당 디렉터리에서 다음 명령을 실행하세요. 직접 재생에는 FFmpeg가 필요하지 않습니다.
+```html
+<script type="module" src="/assets/mdc-player.js"></script>
+<mdc-player src="/movies/demo.mp4" controls language="ko"></mdc-player>
+```
+
+[mdc-player.js](../src/mdc_player/frontend/mdc-player.js) · [static.html](../examples/static.html)
+
+재생 중 `language`를 변경하면 재생 위치와 선택한 오디오 트랙 및 자막을 유지한 채 컨트롤 언어가 바뀝니다. `muted` 속성, `player.muted`, 음소거 버튼은 서로 연동됩니다. 속성을 제거하면 음소거가 해제됩니다.
+
+저장소 루트에서 실행하고 http://127.0.0.1:18081 을 여세요. 로컬 데모에는 신뢰할 수 있는 파일만 사용하세요.
 
 ```sh
-python -m pip install .
-python examples/basic.py
+python -m pip install ".[demo]"
+python examples/demo_web.py --language ko "demo.mp4" "next.mkv"
 ```
-
-[데모 페이지](http://127.0.0.1:18081)를 엽니다.
-
-NiceGUI 비동기 콜백에서 신뢰할 수 있는 로컬 파일 경로, Windows UNC 경로, HTTP(S) 또는 RTSP 주소를 `play()`에 전달하세요. URL은 문자열로 지정합니다. 상대 경로는 작업 디렉터리를 기준으로 하며 서버 실행 계정에 공유 폴더 읽기 권한이 필요합니다. `ui.run()`에 `storage_secret`을 설정하세요. 호출할 때마다 해당 페이지의 플레이어를 재사용하고 반환합니다. 사용자 입력은 `MDCPlayer(allow_local=check)`로 파일 범위를 제한하고 원격 주소는 별도로 검증하세요.
-
-```python
-from mdc_player import play
-
-async def start():
-    await play("demo.mp4")
-    # await play(r"\\nas\media\movie.mkv")
-    # await play("https://media.example/video.mp4", allow_remote=True)
-    # await play("rtsp://camera.example/live", allow_remote=True)
-```
-
-### 데모 표시 언어
-
-웹 버전과 네이티브 창 버전의 기본 언어는 영어입니다. 재생 전에 드롭다운에서 언어를 선택하거나 `--language`로 지정하세요. 저장소 루트에서 다음 명령 중 하나를 실행하세요. 네이티브 버전은 먼저 `python -m pip install ".[native]"`를 실행해야 합니다. 소스에서 실행하면 두 버전 모두 프로젝트의 `src`를 우선 사용합니다.
 
 ```sh
-python examples/demo_web.py --language ko
-python examples/demo_native_window.py --language ko
+python -m pip install ".[native]"
+python examples/demo_native_window.py --language ko "demo.mp4"
 ```
-
-두 데모는 FFmpeg 없이도 시작됩니다. `examples/test.mkv`를 변환해야 하면 `ffmpeg`와 `ffprobe`를 설치하세요. 데모는 로컬에서 혼자 사용하세요. 검사 전에 시작 파일의 폴더(없으면 작업 디렉터리)로 입력을 제한합니다. 공동 서비스로 공개하면 안 됩니다. 원격 URL은 시작할 때 지정해야 합니다.
 
 ## 재생 형식과 호환성
 
@@ -69,18 +57,7 @@ HEVC 재생 여부는 브라우저, 운영체제와 기기에 따라 달라집�
 
 ### 원격 URL, RTSP 및 `.strm`
 
-> 신뢰할 수 있는 소스만 허용하세요. `allow_remote`는 최초 URL만 검사합니다. 리디렉션이나 DNS 변경에 대비해 네트워크에서도 FFmpeg와 ffprobe의 접속 대상을 제한하세요. 인증 정보가 포함된 HTTP(S) URL과 원격 재생 목록은 지원하지 않습니다. 데모 입력란은 시작 URL을 숨기지만 HTTP(S) 직접 재생 시 브라우저에 URL이 전달됩니다.
-
-원격 소스는 기본적으로 비활성화되며 호스트에서 명시적으로 허용해야 합니다. 직접 재생해도 도구가 있으면 서버가 미디어를 분석합니다.
-
-`MDCPlayer.open()`은 `http://` 및 `https://` 미디어 URL도 지원합니다. 브라우저가 재생할 수 있는 MP4, M4V, WebM은 직접 재생하고, 그 외 HTTP 미디어는 FFmpeg으로 읽습니다. `rtsp://`는 항상 FFmpeg으로 리먹싱하며 RTSP 주소를 브라우저에 노출하지 않습니다.
-
-UTF-8 참조 파일을 `await player.open("camera.strm")`으로 엽니다. 빈 줄과 주석을 제외한 첫 줄에 URL 또는 로컬 경로를 지정합니다. 상대 경로의 기준은 각 참조 파일의 폴더입니다. 파일당 최대 64 KiB, 최대 8단계이며 순환 참조는 허용되지 않습니다.
-
-```text
-https://media.example/video.mp4
-```
-
+원격 재생에는 allow_remote 설정과 FFmpeg가 필요합니다. 리디렉션을 포함한 외부 연결을 제한하세요. .strm 참조는 단계별로 검사합니다.
 
 ### 다운로드 중 재생
 
@@ -98,7 +75,7 @@ https://media.example/video.mp4
 
 ```sh
 python tests/remux_smoke.py
-python examples/advanced.py
+python examples/demo_web.py demo.mkv
 ```
 
 ## 자막 지원
@@ -112,21 +89,19 @@ python examples/advanced.py
 
 외부 자막을 먼저 시도하고 이어서 내장 자막을 시도합니다. 각 그룹에서는 `default=True` 트랙이 우선합니다. 텍스트 자막과 PGS의 지연을 −600초부터 +600초까지 조절할 수 있습니다. 양수는 자막을 늦게 표시합니다. 일반 텍스트 자막의 글자 크기는 50%부터 200%까지 조절할 수 있습니다.
 
-호스트가 선택한 트랙을 `open(..., subtitles=...)`으로 전달하세요. 내장 자막의 `path`는 동영상 파일입니다. `stream`에는 0부터 시작하는 자막 기준 상대 인덱스를 지정합니다. 컨테이너의 절대 스트림 인덱스를 쓸 때는 `absolute_stream=True`로 설정합니다. PGS에는 절대 인덱스와 `format="pgs"`가 필요합니다. 다음 예제는 파일이 존재하고 내장 트랙의 인덱스가 예제와 같다고 가정합니다.
+호스트가 선택한 트랙을 `register(..., subtitles=...)`으로 전달하세요. 내장 자막의 `path`는 동영상 파일입니다. `stream`에는 0부터 시작하는 자막 기준 상대 인덱스를 지정합니다. 컨테이너의 절대 스트림 인덱스를 쓸 때는 `absolute_stream=True`로 설정합니다. PGS에는 절대 인덱스와 `format="pgs"`가 필요합니다. 다음 예제는 파일이 존재하고 내장 트랙의 인덱스가 예제와 같다고 가정합니다.
 
 ```python
 from mdc_player import PlaybackSubtitle
 
-
-async def play_demo(player):
-    await player.open(
-        "demo.mkv",
-        subtitles=[
-            PlaybackSubtitle("demo.srt", "외부 SRT"),
-            PlaybackSubtitle("demo.mkv", "내장 텍스트", stream=0),
-            PlaybackSubtitle("demo.mkv", "PGS", stream=4, absolute_stream=True, format="pgs"),
-        ],
-    )
+handle = await server.register(
+    movie, owner=session_id, discover=False,
+    subtitles=[
+        PlaybackSubtitle(sidecar, "SRT"),
+        PlaybackSubtitle(movie, "Text", stream=0),
+        PlaybackSubtitle(movie, "PGS", stream=4, absolute_stream=True, format="pgs"),
+    ],
+)
 ```
 
 ## 단축키
@@ -145,62 +120,38 @@ async def play_demo(player):
 | `Z` / `X` | 자막 지연을 0.1초씩 줄이거나 늘리기 |
 | `I` | 설정 열기 또는 닫기 |
 | `D` | 실시간 스트림 정보 열기 또는 닫기 |
-| `P` / `N` | 호스트가 콜백을 제공하면 이전 또는 다음 에피소드 열기 |
-| `Esc` | 전체 화면 종료 또는 플레이어 닫기 |
+| `P` / `N` | 이전 / 다음 에피소드 (`previous` → `mdcprevious`, `next` → `mdcnext`) |
+| `Esc` | 전체 화면 종료 또는 플레이어 닫기 (`closable` → `mdcclose`) |
 
-마우스 오른쪽 버튼으로 화면이나 재생 시간을 복사할 수 있습니다. 클립보드는 HTTPS 또는 localhost에서 사용할 수 있습니다. 화면 캡처에는 FFmpeg가 필요하며 최대 해상도는 1920 × 1080입니다.
+마우스 오른쪽 버튼으로 화면이나 재생 시간을 복사할 수 있습니다. 클립보드는 HTTPS 또는 localhost에서 사용할 수 있습니다. 네이티브 모드에서는 Canvas로 동일 출처 영상을 원본 해상도로 캡처합니다. 다른 출처의 영상은 캡처가 차단될 수 있습니다. MDC 모드에서는 FFmpeg가 필요하며 최대 해상도는 1920 × 1080입니다.
 
 ### 실시간 스트림 정보
 
-전송 속도(MB/s)는 서버가 보낸 데이터만 집계하며 원격 직접 재생은 제외합니다. 동영상 비트 전송률(Mb/s)은 브라우저가 추정합니다.
+전송 속도(MB/s)는 미디어 서버가 보낸 데이터만 집계합니다. 동영상 비트 전송률(Mb/s)은 브라우저가 추정합니다.
 
-## NiceGUI 연동
+## HTTP API · ASGI
 
-페이지마다 플레이어를 하나 만드세요. 기본적으로 파일과 URL 접근이 차단됩니다. 동기 함수 `allow_local(path)`는 허용할 때만 `True`를 반환합니다. 참조 파일과 자막을 포함하여 해석 전 절대 경로와 해석 후 실제 경로를 검사합니다. 작업 스레드와 이벤트 루프에서 실행되므로 차단 작업을 피하세요. URL은 `allow_remote`로 승인합니다.
-
-`await player.track_counts(media)`는 `(오디오 트랙 수, 자막 트랙 수)`를 반환합니다. 원격 미디어이거나 분석할 수 없으면 `None`을 반환합니다. 두 분석과 `open()`에 같은 `ResolvedMedia`를 전달하세요.
+호스트에 MediaServer를 마운트하고 세션 권한 확인 후 파일을 등록하세요. handle.url 앞에 공개 경로를 붙이고 종료 시 권한을 회수하세요.
 
 ```python
-from pathlib import Path
-from secrets import token_urlsafe
+from mdc_player import MediaServer
 
-from nicegui import ui
-from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
+server = MediaServer(resolve_owner=resolve_owner, allow_local=policy)
+app.mount("/player", server)
 
-
-@ui.page("/")
-def index():
-    folder = Path.cwd().resolve()
-    player = MDCPlayer(allow_local=lambda path: path.is_relative_to(folder))
-
-    async def play():
-        media = await player.resolve_media("demo.mp4")
-        tracks = await player.embedded_subtitles(media)
-        player.set_subtitle_scale(100)
-        await player.open(media, title="Demo", subtitles=tracks)
-
-    ui.button("Play", on_click=play)
-    ui.button("Close", on_click=player.close)
-
-
-ui.run(
-    host="127.0.0.1",
-    storage_secret=token_urlsafe(),
-    gzip_middleware_factory=PlayerAwareGZipMiddleware,
-)
+async def open_movie(movie, session_id):
+    handle = await server.register(movie, owner=session_id)
+    return handle, "/player/" + handle.url
 ```
 
-### 호스트 설정
+```html
+<script type="module" src="/player/mdc-player.js"></script>
+<mdc-player provider="mdc" src="/player/v1/media/abc123" controls></mdc-player>
+```
 
-- **미디어 및 세션 범위.** 비공개 `storage_secret`을 사용해 브라우저 세션에 서명하고 `allow_local` 아래의 접근 권한이 있는 로컬 파일만 전달합니다. 같은 브라우저 세션의 탭은 활성 미디어 URL을 공유할 수 있습니다. 파일을 바꾸거나 플레이어를 닫으면 기존 미디어와 PGS URL이 만료됩니다. 재생 스트림이 GZip 압축 대상에서 제외되도록 `PlayerAwareGZipMiddleware`를 사용하세요.
-- **에피소드 이동.** 인수가 없는 `previous`와 `following` 콜백을 `open()`에 전달합니다. 동기 함수와 비동기 함수 모두 사용할 수 있습니다. 콜백을 제공한 방향의 버튼만 표시됩니다.
-- **문구, 환경 설정, 전체 화면.** `language="en"`, `"zh-Hans"`, `"zh-Hant"`, `"ja"`, `"ko"`, `"es"`를 지정하면 영어, 중국어 간체, 중국어 번체, 일본어, 한국어 및 스페인어 내장 문구를 사용할 수 있습니다. `translate(key)`는 계속해서 개별 문구를 덮어쓰며 선택한 언어를 대체값으로 사용합니다. `subtitle_font_scale`로 초기 자막 크기를 복원하고 `on_subtitle_font_scale(percent)`로 변경 사항을 저장할 수 있습니다. 기본값은 브라우저 전체 화면이며, 네이티브 창을 쓰는 호스트는 `on_fullscreen(enabled)`로 전체 화면 상태를 관리할 수 있습니다. `player.set_language("ko")`를 호출하면 다음 `open()`부터 한국어를 사용하며 사용자 지정 번역도 유지됩니다.
+새 핸들마다 먼저 `GET info`로 `remux=true`를 확인한 후 `GET stream`을 요청하세요. 스트림을 먼저 요청하면 HTTP 410이 반환됩니다. 컴포넌트가 이 순서를 자동으로 처리합니다.
 
-로컬 권한 변경 후 `player.refresh_permissions()`를 호출하면 기존 객체가 무효화되고 권한이 취소된 영상과 자막이 중지됩니다. 원격 재생은 `await player.close()`로 중지하세요.
-
-`MDCPlayer(allow_remote=check)`는 참조 파일의 주소를 포함한 최초 HTTP(S) 또는 RTSP URL을 동기 또는 비동기 함수에 전달합니다. `True`를 반환해야 허용합니다. 생략하면 원격 재생이 비활성화됩니다. 리디렉션과 중첩 리소스는 별도로 외부 연결을 제한하세요. HTTP(S) 분석 결과는 60초 동안 캐시하며 RTSP는 세션 간에 공유하지 않습니다.
-
-`from mdc_player import set_remux_limit`로 가져온 뒤 `set_remux_limit(4)`를 호출하면 프로세스 전체의 동시 리먹싱 수를 4개로 제한합니다. 초과 요청은 HTTP 503을 반환하고 기존 스트림은 유지됩니다. `set_remux_limit(None)`으로 기본값인 무제한으로 복원합니다. 분석, 화면 캡처 및 자막 추출은 제외됩니다.
+`await server.revoke(handle)` · [Starlette](../examples/starlette_demo.py)
 
 ## 빌드 및 패키징 파일 확인
 
@@ -236,21 +187,18 @@ Get-ChildItem -Recurse dist | Where-Object FullName -match '\\(examples|tests)\\
 
 ## 테스트
 
-Windows 10, Chrome, Python 3.12, NiceGUI 3.10.0 및 FFmpeg 9.1에서 브라우저 재생을 확인했습니다. 직접 재생, 두 오디오 트랙, 챕터, 텍스트와 PGS 자막, MPEG-TS 위치 이동이 검증 범위에 포함됩니다. FFmpeg 테스트는 MP4, MKV, TS 및 M2TS의 H.264와 HEVC 타임스탬프 수정도 확인합니다. 설치 후 다음 오프라인 테스트를 실행할 수 있습니다.
+`ffmpeg`와 `ffprobe`를 `PATH`에 추가하세요. `component_smoke.py`는 Playwright Chromium을 사용합니다. `subtitle_browser_smoke.py`와 `download_smoke.py`를 실행하려면 Google Chrome을 별도로 설치하세요.
 
 ```sh
+python -m pip install ".[dev,demo]"
 python -m unittest discover -s tests
-```
-
-Chrome, FFmpeg, ffprobe를 설치한 뒤 저장소 루트에서 다음 브라우저 테스트를 실행하세요. 자막 포함 화면 복사, 통계 패널 이동, 크기가 증가하는 파일과 사전 할당 파일 감지, 탐색 및 자동 재개를 확인합니다.
-
-```sh
+python tests/http_smoke.py
 python -m pip install ".[browser-tests]"
+python -m playwright install chromium
+python tests/component_smoke.py
 python tests/subtitle_browser_smoke.py
 python tests/download_smoke.py
 ```
-
-[basic.py](../examples/basic.py) · [advanced.py](../examples/advanced.py) · [MIT](../LICENSE)
 
 ## 후원
 

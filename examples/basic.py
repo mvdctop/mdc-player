@@ -1,17 +1,10 @@
-from secrets import token_urlsafe
+"""Desktop example with automatic subtitle discovery disabled."""
 
-from nicegui import ui
-
-from mdc_player import PlayerAwareGZipMiddleware, play
-
-
-@ui.page("/")
-def index():
-    async def start():
-        await play("demo.mp4")
-
-    ui.button("Play", on_click=start)
+if __package__:
+    from .demo_native_window import main
+else:
+    from demo_native_window import main
 
 
-ui.run(gzip_middleware_factory=PlayerAwareGZipMiddleware,
-       host="127.0.0.1", port=18081, show=False, reload=False, storage_secret=token_urlsafe())
+if __name__ == "__main__":
+    main(quick=True)

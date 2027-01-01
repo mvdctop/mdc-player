@@ -1,4 +1,4 @@
-"""Run against examples/basic.py with a six-second H.264 demo.mp4."""
+"""Run against examples/demo_web.py with a six-second H.264 demo.mp4."""
 from time import sleep
 
 from playwright.sync_api import expect, sync_playwright
@@ -15,9 +15,27 @@ with sync_playwright() as pw:
         video = page.locator("video")
         expect(video).to_be_visible(timeout=8000)
         video.evaluate("v => v.play()")
-        page.wait_for_function("document.querySelector('video').currentTime > 0.3")
+        page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video').currentTime > 0.3")
+        if action == "close":
+            titlebar = page.locator(".mdc-video-titlebar")
+            controls = page.locator(".mdc-video-controls")
+            page.mouse.move(400, 200)
+            for native in (False, True):
+                # The pywebview shell uses the same CSS with this extra class.
+                video.evaluate("(v, native) => v.closest('.mdc-video-player').classList.toggle('mdc-native-player', native)", native)
+                page.mouse.move(401 + int(native), 200)
+                for bar in (titlebar, controls):
+                    expect(bar).to_have_css("opacity", "1")
+                    expect(bar).to_have_css("display", "flex")
+                for bar in (titlebar, controls):
+                    if native:
+                        expect(bar).to_have_css("display", "none")
+                    else:
+                        expect(bar).to_have_css("opacity", "0")
+            video.evaluate("v => v.closest('.mdc-video-player').classList.remove('mdc-native-player')")
+            page.mouse.move(410, 200)
         colors = page.evaluate("""() => {
-            const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
+            const style = (selector, pseudo) => getComputedStyle(document.querySelector('mdc-player')?.shadowRoot.querySelector(selector), pseudo);
             const seek = style('.mdc-video-seek');
             const volume = style('.mdc-video-volume');
             return [seek.getPropertyValue('--mdc-blue').trim().toLowerCase(),
@@ -32,7 +50,7 @@ with sync_playwright() as pw:
                                'rgba(255, 255, 255, 0.3)', 'rgba(255, 255, 255, 0.3)', 'rgb(255, 255, 255)']
         assert 'rgba(255,255,255,0.20)' in colors[-1]
         video.evaluate("v => { v.muted = false; v.volume = .35; }")
-        fill = "parseFloat(getComputedStyle(document.querySelector('.mdc-video-volume')).getPropertyValue('--volume-progress'))"
+        fill = "parseFloat(getComputedStyle(document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-volume')).getPropertyValue('--volume-progress'))"
         page.wait_for_function(fill + " === 35")
         video.evaluate("v => { v.muted = true; }")
         page.wait_for_function(fill + " === 0")
@@ -45,7 +63,8 @@ with sync_playwright() as pw:
             if action == "escape":
                 page.keyboard.press("Escape")
             else:
-                page.locator(".q-dialog").get_by_role("button", name="Close", exact=True).click()
+                page.mouse.move(420, 200)
+                page.locator("#player-dialog").get_by_role("button", name="Close", exact=True).click()
             expect(video).to_have_count(0)
         for _ in range(30):
             if page.context.request.get(url).status == 404:

@@ -5,10 +5,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent.parent
 SRC = ROOT / "src"
-ASSET_DATAS = [
-    (str(SRC / "mdc_player" / "controls.js"), "mdc_player"),
-    (str(SRC / "mdc_player" / "controls.css"), "mdc_player"),
-]
+ASSET_DATAS = [(str(SRC / "mdc_player" / "frontend"), "mdc_player/frontend")]
 
 
 analysis = Analysis(
@@ -16,7 +13,7 @@ analysis = Analysis(
     pathex=[str(SRC), str(ROOT / "examples")],
     binaries=[],
     datas=ASSET_DATAS,
-    hiddenimports=collect_submodules("nicegui"),
+    hiddenimports=collect_submodules("uvicorn"),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

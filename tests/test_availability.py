@@ -37,6 +37,38 @@ class DownloadTests(unittest.IsolatedAsyncioTestCase):
                 inspect_mp4(self.path, prefix.size, prefix)
             self.assertEqual(prefix.scan_blocks, 256)
 
+    def test_fast_share_scans_past_initial_budget_but_stops_at_gap(self):
+        gap = 400 * BLOCK
+        data = b"x" * gap + bytes(BLOCK) + b"x" * BLOCK
+        prefix = MP4Prefix(len(data), 0, [object()])
+        prefix.quarters = False
+        with (patch("mdc_player.mp4_prefix.open_verified", return_value=(io.BytesIO(data), None)),
+              patch("mdc_player.mp4_prefix.time.monotonic", return_value=1),
+              patch("mdc_player.mp4_prefix._track_time", side_effect=lambda _, pos: pos / BLOCK / 50)):
+            inspect_mp4(r"\\nas\movie.mp4", len(data), prefix)
+        self.assertEqual(prefix.offset, gap)
+        self.assertEqual(prefix.seconds, 8)
+        self.assertFalse(prefix.scanning)
+
+    async def test_preallocated_poll_catches_up_then_backs_off_at_gap(self):
+        self.path = self.root / "fixed.mp4"
+        size = 2 * 1024 * 1024
+        self.path.write_bytes(bytes(size))
+        monitor = self.monitor()
+        prefix = MP4Prefix(size, BLOCK, [])
+        with (patch("mdc_player.availability.inspect_mp4", return_value=prefix),
+              patch("mdc_player.availability.time") as timer):
+            clock = timer.monotonic
+            clock.return_value = 10
+            await monitor.poll()
+            self.assertAlmostEqual(monitor.next_check, 10.15)
+            clock.return_value = 10.2
+            prefix.scanning = False
+            prefix.offset += BLOCK
+            await monitor.poll()
+            self.assertAlmostEqual(monitor.next_check, 10.65)
+            self.assertEqual(monitor.read_limit, 2 * BLOCK)
+
     def test_quarter_scans_expand_merge_and_join_prefix(self):
         # One second per block, with isolated pieces around all three cuts.
         file = io.BytesIO(bytes(40 * BLOCK))

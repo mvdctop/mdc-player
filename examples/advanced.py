@@ -1,21 +1,10 @@
-from pathlib import Path
-from secrets import token_urlsafe
+"""Desktop example with subtitle discovery and playlist navigation."""
 
-from nicegui import ui
-
-from mdc_player import MDCPlayer, PlayerAwareGZipMiddleware
-
-
-@ui.page("/")
-def index():
-    player = MDCPlayer(allow_local=lambda path: path == Path.cwd() / "demo.mkv")
-
-    async def play():
-        await player.open(Path("demo.mkv"), title="Demo")
-
-    ui.button("Play", on_click=play)
-    ui.button("Close", on_click=player.close)
+if __package__:
+    from .demo_native_window import main
+else:
+    from demo_native_window import main
 
 
-ui.run(gzip_middleware_factory=PlayerAwareGZipMiddleware,
-       host="127.0.0.1", port=18081, show=False, reload=False, storage_secret=token_urlsafe())
+if __name__ == "__main__":
+    main()

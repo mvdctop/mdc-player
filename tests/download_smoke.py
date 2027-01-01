@@ -7,26 +7,18 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from secrets import token_urlsafe
 
 from playwright.sync_api import expect, sync_playwright
 
 
 def serve(port):
-    from nicegui import ui
+    import uvicorn
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
+    from starlette_demo import create_app
 
-    from mdc_player import PlayerAwareGZipMiddleware, play
-
-    @ui.page("/")
-    def index():
-        async def start():
-            await play(movie.value)
-
-        movie = ui.input("Movie")
-        ui.button("Play", on_click=start)
-
-    ui.run(host="127.0.0.1", port=port, show=False, reload=False, storage_secret=token_urlsafe(),
-           gzip_middleware_factory=PlayerAwareGZipMiddleware)
+    app = create_app(["fixed.mp4", "pieces.mkv.!qB", "late.mp4.part", "test.mp4.crdownload",
+                      "test.mkv.part", "regular.mkv"], quick=True)
+    uvicorn.run(app, host="127.0.0.1", port=port, access_log=False)
 
 
 def check(browser, url, folder, name, *, rename=True):
@@ -39,13 +31,13 @@ def check(browser, url, folder, name, *, rename=True):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url, wait_until="networkidle")
-    page.get_by_label("Movie").fill(name)
+    page.get_by_label("Media").select_option(label=name)
     page.get_by_role("button", name="Play").click()
     video = page.locator("video")
     notice = page.locator(".mdc-video-notices")
     status = page.locator(".mdc-download-info")
     try:
-        page.wait_for_function("document.querySelector('video')?.currentTime > 0.15")
+        page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > 0.15")
         if not rename:
             with movie.open("ab") as output:
                 output.write(data[len(data)//3:len(data)//2])
@@ -60,7 +52,7 @@ def check(browser, url, folder, name, *, rename=True):
         page.wait_for_timeout(1800)
         assert video.evaluate("v => v.paused")
         page.keyboard.press("Space")
-        page.wait_for_function("document.querySelector('video').currentTime > 0.2 && !document.querySelector('video').paused")
+        page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video').currentTime > 0.2 && !document.querySelector('mdc-player')?.shadowRoot.querySelector('video').paused")
         expect(notice).to_contain_text("Waiting for downloaded data", timeout=14000)
         print(name, "next boundary", status.text_content(), flush=True)
         end = status.text_content().rsplit(":", 1)[1]
@@ -70,8 +62,8 @@ def check(browser, url, folder, name, *, rename=True):
         if rename:
             movie.rename(movie.with_suffix(""))
             expect(status).to_be_hidden(timeout=8000)
-        page.wait_for_function("!document.querySelector('video').paused")
-        page.wait_for_function("document.querySelector('video').ended")
+        page.wait_for_function("!document.querySelector('mdc-player')?.shadowRoot.querySelector('video').paused")
+        page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video').ended")
         print(name, "final", page.locator(".mdc-video-time").inner_text(), flush=True)
         expect(status).to_be_hidden()
         assert not errors, errors
@@ -96,9 +88,9 @@ def check_unmarked_mp4(browser, url, folder):
     movie.write_bytes(data[:first] + bytes(second - first) + data[second:tail] + bytes(len(data) - tail))
     page = browser.new_page()
     page.goto(url, wait_until="networkidle")
-    page.get_by_label("Movie").fill(movie.name)
+    page.get_by_label("Media").select_option(label=movie.name)
     page.get_by_role("button", name="Play").click()
-    page.wait_for_function("document.querySelector('video')?.currentTime > .1", timeout=10000)
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > .1", timeout=10000)
     page.locator("video").evaluate("v => v.pause()")
     info = page.locator(".mdc-download-info")
     expect(info).to_have_attribute("title", re.compile("Playable to ≈"))
@@ -110,7 +102,7 @@ def check_unmarked_mp4(browser, url, folder):
     assert 5 < initial < 45, initial
     assert info.evaluate("e => e.previousElementSibling.classList.contains('mdc-video-time')")
     # The 75% cut exposes a second span before the first manual seek.
-    page.wait_for_function("""() => (document.querySelector('.mdc-video-seek').style
+    page.wait_for_function("""() => (document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-seek').style
         .getPropertyValue('--range-track').match(/--mdc-buffered/g) || []).length === 2""", timeout=12000)
     assert seek.evaluate("e => CSS.supports('background', e.style.getPropertyValue('--range-track'))")
     # A paused video supplies no timeupdate to undo an unverified range input.
@@ -127,8 +119,8 @@ def check_unmarked_mp4(browser, url, folder):
     # Remuxing starts near the target; the video element's clock starts at the
     # fragment origin, while the player seekbar represents absolute media time.
     page.wait_for_function("""() => {
-        const video = document.querySelector('video');
-        const seek = document.querySelector('.mdc-video-seek');
+        const video = document.querySelector('mdc-player')?.shadowRoot.querySelector('video');
+        const seek = document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-seek');
         return video.readyState >= 2 && video.paused &&
             Math.abs(parseFloat(seek.style.getPropertyValue('--seek-progress')) - 73.5) <= .2;
     }""")
@@ -152,15 +144,15 @@ def check_unmarked_mp4(browser, url, folder):
     with movie.open("r+b", buffering=0) as stream:
         stream.seek(tail)
         stream.write(data[tail:])
-    page.wait_for_function("""() => parseFloat(document.querySelector('.mdc-video-seek')
+    page.wait_for_function("""() => parseFloat(document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-seek')
         .style.getPropertyValue('--available-end')) > 97""", timeout=9000)
     seek.fill("50")
-    page.wait_for_function("document.querySelector('video').currentTime < 1")
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video').currentTime < 1")
     assert seek.evaluate(value) == initial
     with movie.open("r+b", buffering=0) as stream:
         stream.seek(first)
         stream.write(data[first:second - 16384])
-        page.wait_for_function("""() => parseFloat(document.querySelector('.mdc-video-seek')
+        page.wait_for_function("""() => parseFloat(document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-seek')
             .style.getPropertyValue('--available-end')) > 45""", timeout=9000)
         advanced = seek.evaluate(value)
         assert initial < advanced < 85
@@ -179,13 +171,13 @@ def check_preallocated(browser, url, folder):
     page = browser.new_page()
     page.set_default_timeout(12000)
     page.goto(url, wait_until="networkidle")
-    page.get_by_label("Movie").fill(path.name)
+    page.get_by_label("Media").select_option(label=path.name)
     page.get_by_role("button", name="Play").click()
     notice = page.locator(".mdc-video-notices")
     expect(notice).to_contain_text("Waiting for downloaded data")
     assert not page.locator("video").evaluate("v => v.currentSrc")
     path.rename(path.with_suffix(""))
-    page.wait_for_function("document.querySelector('video')?.currentTime > .2")
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > .2")
     expect(page.locator(".mdc-download-info")).to_be_hidden()
     print("Preallocated MKV waits for completion before playback", flush=True)
     page.close()
@@ -197,13 +189,13 @@ def check_late_index(browser, url, folder):
     pending.write_bytes(data[:len(data)//2])
     page = browser.new_page()
     page.goto(url, wait_until="networkidle")
-    page.get_by_label("Movie").fill(pending.name)
+    page.get_by_label("Media").select_option(label=pending.name)
     page.get_by_role("button", name="Play").click()
     expect(page.locator(".mdc-video-notices")).to_contain_text("Waiting for downloaded data")
     with pending.open("ab") as output:
         output.write(data[len(data)//2:])
     pending.rename(pending.with_suffix(""))
-    page.wait_for_function("document.querySelector('video')?.currentTime > .3", timeout=10000)
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > .3", timeout=10000)
     print("Late MP4 index recovery passed", flush=True)
     page.close()
 

@@ -13,74 +13,94 @@ from test_subtitles import sup_fixture
 
 def serve():
     import uvicorn
-    from fastapi import FastAPI
-    from fastapi.responses import FileResponse
-    from nicegui import ui
+    from starlette.applications import Starlette
+    from starlette.middleware.sessions import SessionMiddleware
+    from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+    from starlette.routing import Mount, Route
 
-    from mdc_player import MDCPlayer, PlaybackSubtitle, PlayerAwareGZipMiddleware
-    from mdc_player import play as play_file
+    from mdc_player import MediaServer, PlaybackSubtitle, PlayerAwareGZipMiddleware
 
-    @ui.page("/")
-    def index(native: bool = False):
-        feedback = ui.label()
+    root = Path.cwd()
+    remote = f"http://127.0.0.1:{os.environ['MDC_TEST_PORT']}/fixture.mp4?token=test"
+    sources = ["videos/demo.mkv", "videos/demo.mkv", "private-demo.mp4", "demo.ts", remote]
+    tracks = (
+        PlaybackSubtitle("bad.srt", "Broken", default=True),
+        PlaybackSubtitle("demo.srt", "Sidecar"),
+        PlaybackSubtitle("demo.vtt", "Styled"),
+        PlaybackSubtitle("videos/demo.mkv", "Embedded", stream=0),
+        PlaybackSubtitle("videos/demo.mkv", "PGS", stream=2, absolute_stream=True, format="pgs"),
+    )
+    allowed = root
+    media = MediaServer(resolve_owner=lambda r: r.session.get("owner"),
+                        allow_local=lambda p: p.is_relative_to(allowed), allow_remote=lambda url: url == remote)
+    handles = {}
 
-        def window(enabled):
-            feedback.set_text(f"Window {enabled}")
+    async def index(request):
+        request.session["owner"] = token_urlsafe()
+        return HTMLResponse("""<!doctype html><style>dialog,mdc-player{width:100%;height:100%;max-width:none;
+        max-height:none;margin:0;padding:0;border:0}</style>
+        <button data-i=0>Open player</button><button data-i=2>Open MP4</button>
+        <button data-i=3>Open transport stream</button><button data-i=4>Open HTTP</button>
+        <button id=restrict>Restrict</button><p id=feedback></p><dialog></dialog>
+        <script type=module>
+        import './player/mdc-player.js';
+        const dialog=document.querySelector('dialog'), feedback=document.querySelector('#feedback');
+        const native=location.search.includes('native=true');
+        let scale=125;
+        async function close() {
+            dialog.replaceChildren(); dialog.close();
+            if(native) feedback.textContent='Window False';
+            await fetch('./close',{method:'POST'});
+        }
+        async function open(i) {
+            if(dialog.open) await close();
+            const url=await (await fetch('./open?i='+i,{method:'POST'})).json();
+            const p=document.createElement('mdc-player');
+            p.setAttribute('language','en'); p.labels={close:'Dismiss'};
+            p.title=['First episode','Second episode','Private title','Transport stream','HTTP'][i];
+            p.provider='mdc'; p.src='./player/'+url;
+            for(const attr of ['controls','closable','autoplay']) p.setAttribute(attr,'');
+            p.toggleAttribute('native-window',native);
+            p.toggleAttribute('native-pip',native && !location.search.includes('external=true'));
+            p.addEventListener('mdcpip',e=>feedback.textContent='PiP '+e.detail);
+            p.toggleAttribute('previous',i===1); p.toggleAttribute('next',i===0);
+            p.setAttribute('subtitle-scale',scale);
+            p.addEventListener('mdcprevious',()=>open(0));
+            p.addEventListener('mdcnext',()=>open(1));
+            p.addEventListener('mdcclose',close);
+            p.addEventListener('mdcfullscreen',e=>feedback.textContent='Window '+(e.detail?'True':'False'));
+            p.addEventListener('mdcsubtitlefontscale',e=>{scale=e.detail; feedback.textContent='Size '+scale});
+            dialog.append(p);dialog.showModal();p.shadowRoot.querySelector('section').focus();
+        }
+        dialog.oncancel=e=>{e.preventDefault();close()};
+        for(const b of document.querySelectorAll('[data-i]')) b.onclick=()=>open(Number(b.dataset.i));
+        document.querySelector('#restrict').onclick=async()=>dialog.firstChild.revokeSubtitles(
+            await (await fetch('./restrict',{method:'POST'})).json());
+        </script>""")
 
-        allowed = Path.cwd()
-        player = MDCPlayer(allow_local=lambda p: p.is_relative_to(allowed), translate=lambda key: "Dismiss" if key == "close" else None,
-                           subtitle_font_scale=125, on_subtitle_font_scale=lambda scale: feedback.set_text(f"Size {scale}"),
-                           on_fullscreen=window if native else None)
-        tracks = (
-            PlaybackSubtitle("bad.srt", "Broken", default=True),
-            PlaybackSubtitle("demo.srt", "Sidecar"),
-            PlaybackSubtitle("demo.vtt", "Styled"),
-            PlaybackSubtitle("videos/demo.mkv", "Embedded", stream=0),
-            PlaybackSubtitle("videos/demo.mkv", "PGS", stream=2, absolute_stream=True, format="pgs"),
-        )
+    async def action(request):
+        nonlocal allowed
+        owner = request.session["owner"]
+        command = request.path_params["command"]
+        if command == "restrict":
+            allowed = root / "videos"
+            return JSONResponse(await media.refresh_permissions(handles[owner]))
+        if command == "close":
+            if owner in handles:
+                await media.revoke(handles.pop(owner))
+            return Response(status_code=204)
+        allowed = root
+        i = int(request.query_params["i"])
+        handles[owner] = await media.register(sources[i], owner=owner, subtitles=tracks if i < 2 else (), discover=False)
+        return JSONResponse(handles[owner].url)
 
-        async def play(title, previous=None, following=None):
-            nonlocal allowed
-            allowed = Path.cwd()
-            await player.open("videos/demo.mkv", title=title, subtitles=tracks, previous=previous, following=following)
-
-        async def first():
-            await play("First episode", following=second)
-
-        async def second():
-            await play("Second episode", previous=first)
-
-        async def transport():
-            await player.open("demo.ts", title="Transport stream")
-
-        async def local_mp4():
-            await play_file(Path("private-demo.mp4").resolve())
-
-        async def remote_mp4():
-            await play_file(
-                f"http://127.0.0.1:{os.environ['MDC_TEST_PORT']}/fixture.mp4?token=test",
-                allow_remote=True,
-            )
-
-        async def restrict():
-            nonlocal allowed
-            allowed = Path.cwd() / "videos"
-            player.refresh_permissions()
-
-        ui.button("Restrict", on_click=restrict)
-        ui.button("Open HTTP", on_click=remote_mp4)
-        ui.button("Open player", on_click=first)
-        ui.button("Open MP4", on_click=local_mp4)
-        ui.button("Open transport stream", on_click=transport)
-
-    server = FastAPI()
-
-    @server.get("/fixture.mp4")
-    async def fixture():
+    async def fixture(request):
         return FileResponse("private-demo.mp4")
 
-    ui.run_with(server, mount_path="/gateway", storage_secret=token_urlsafe(),
-                gzip_middleware_factory=PlayerAwareGZipMiddleware)
+    child = Starlette(routes=[Route("/", index), Route("/{command}", action, methods=["POST"]), Mount("/player", media)])
+    child.add_middleware(SessionMiddleware, secret_key=token_urlsafe())
+    child.add_middleware(PlayerAwareGZipMiddleware)
+    server = Starlette(routes=[Mount("/gateway", child), Route("/fixture.mp4", fixture)])
     uvicorn.run(server, host="127.0.0.1", port=int(os.environ["MDC_TEST_PORT"]), access_log=False)
 
 
@@ -159,6 +179,30 @@ def check_subtitle_capture(page, video, *, bitmap=False, empty=False, edge=False
         assert len(diff) > 20, len(diff)
 
 
+def check_caption_window(page, *, bitmap=False):
+    if not page.evaluate("!!window.documentPictureInPicture"):
+        return
+    page.evaluate("""() => {
+        const shadow = document.querySelector('mdc-player').shadowRoot;
+        window.originalVideo = shadow.querySelector('video');
+        window.originalTime = originalVideo.currentTime;
+    }""")
+    page.get_by_role("button", name="Picture-in-Picture").click()
+    page.wait_for_function("""bitmap => {
+        const doc = window.documentPictureInPicture.window?.document;
+        const shadow = doc?.body.firstElementChild?.shadowRoot;
+        if (!shadow || shadow.querySelector('video') !== originalVideo) return false;
+        const layer = shadow.querySelector(bitmap ? '.mdc-video-pgs img' : '.mdc-video-text-subtitles');
+        return layer?.getBoundingClientRect().width > 0 &&
+            (bitmap ? layer.complete && layer.naturalWidth === 2 : layer.textContent.includes('Sidecar cue'));
+    }""", arg=bitmap)
+    assert page.locator("mdc-player video").count() == 0
+    page.evaluate("window.documentPictureInPicture.window.close()")
+    page.wait_for_function("""() =>
+        document.querySelector('mdc-player').shadowRoot.querySelector('video') === originalVideo""")
+    assert page.evaluate("originalVideo.paused && Math.abs(originalVideo.currentTime - originalTime) < .1")
+
+
 def check(browser, url):
     from playwright.sync_api import expect
 
@@ -175,9 +219,10 @@ def check(browser, url):
     expect(player.get_by_role("button", name="Previous episode")).to_have_count(0)
     expect(player.get_by_role("button", name="Next episode")).to_be_visible()
 
-    page.wait_for_function("document.querySelector('video')?.currentTime > 0.8")
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > 0.8")
     video.click()
     expect(text).to_have_text("Sidecar cue")
+    check_caption_window(page)
     check_subtitle_capture(page, video)
     settings.click()
     subtitle = player.get_by_label("Subtitles", exact=True)
@@ -202,7 +247,7 @@ def check(browser, url):
     subtitle.select_option("2")
     expect(video.locator("track")).to_have_count(1)
     expect(size).to_be_hidden()
-    page.wait_for_function("document.querySelector('track')?.track.activeCues?.length > 0")
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('track')?.track.activeCues?.length > 0")
     check_subtitle_capture(page, video, edge=True)
     settings.click()
     page.get_by_role("button", name="Restrict", include_hidden=True).evaluate("el => el.click()")
@@ -227,9 +272,10 @@ def check(browser, url):
     pgs = player.locator(".mdc-video-pgs img")
     expect(pgs).to_be_visible()
     assert pgs.evaluate("img => img.complete && img.naturalWidth === 2 && img.style.left === '3.75%'")
+    check_caption_window(page, bitmap=True)
     check_subtitle_capture(page, video, bitmap=True)
     image = pgs.evaluate("img => img.src")
-    assert "/gateway/_mdc/media/" in image
+    assert "/gateway/player/v1/media/" in image
     other = browser.new_context()
     assert other.request.get(image).status == 404
     other.close()
@@ -238,7 +284,7 @@ def check(browser, url):
 
     player.focus()
     page.keyboard.press("f")
-    page.wait_for_function("document.fullscreenElement?.classList.contains('mdc-video-player')")
+    page.wait_for_function("document.querySelector('mdc-player').shadowRoot.fullscreenElement?.classList.contains('mdc-video-player')")
     page.keyboard.press("f")
     page.wait_for_function("document.fullscreenElement === null")
     page.keyboard.press("m")
@@ -277,10 +323,10 @@ def check_stats(browser, url):
         })""")
         page.set_default_timeout(8000)
         requests = []
-        page.on("request", lambda r, requests=requests: requests.append(r.url) if r.url.endswith("?stats") else None)
+        page.on("request", lambda r, requests=requests: requests.append(r.url) if r.url.endswith("/stats") else None)
         page.goto(url, wait_until="networkidle")
         page.get_by_role("button", name=name).click()
-        page.wait_for_function("document.querySelector('video')?.currentTime > 0.4")
+        page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > 0.4")
         assert not requests
         video = page.locator(".mdc-video-player video")
         video.click(button="right")
@@ -327,7 +373,7 @@ def check_stats(browser, url):
         data = page.request.get(requests[-1]).json()
         assert set(data) == {"bytes"} and data["bytes"] > 0
         if name == "Open MP4":
-            media = requests[-1].split("?")[0]
+            media = requests[-1].rsplit("/", 1)[0] + "/file"
             response = page.request.get(media, headers={"Range": "bytes=0-65535"}, max_redirects=0)
             assert response.status == 206 and len(response.body()) == 65536
             expect(panel).to_contain_text(re.compile(r"0\.\d*[1-9]\d* MB/s|[1-9]\d*\.\d+ MB/s"))
@@ -340,14 +386,14 @@ def check_stats(browser, url):
         for value in (panel.inner_text(), copied):
             assert "Video bitrate" in value
             assert all(s not in value for s in ("private-demo", "Private title", "demo.ts", "://", "_mdc",
-                                               requests[-1].split("/")[-1].split("?")[0]))
+                                               requests[-1].split("/")[-2]))
         page.keyboard.press("d")
         expect(panel).to_be_hidden()
         page.set_viewport_size({"width": 420, "height": 360})
         page.keyboard.press("d")
         expect(panel).to_be_visible()
         page.wait_for_function("""() => {
-            const box = document.querySelector('.mdc-live-stats').getBoundingClientRect();
+            const box = document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-live-stats').getBoundingClientRect();
             return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
         }""")
         footer.scroll_into_view_if_needed()
@@ -369,7 +415,7 @@ def check_stats(browser, url):
             page.keyboard.press("Escape")
             expect(video).to_have_count(0)
             page.get_by_role("button", name="Open HTTP").click()
-            page.wait_for_function("document.querySelector('video')?.currentTime > 0.4")
+            page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > 0.4")
             page.keyboard.press("d")
             expect(panel).to_be_visible()
             assert "fixture.mp4" not in panel.inner_text()
@@ -384,18 +430,18 @@ def check_transport(browser, url):
     player = page.locator(".mdc-video-player")
     video = player.locator("video")
     page.get_by_role("button", name="Open transport stream").click()
-    page.wait_for_function("document.querySelector('video')?.currentTime > 0.4")
+    page.wait_for_function("document.querySelector('mdc-player')?.shadowRoot.querySelector('video')?.currentTime > 0.4")
     video.click()
     source = video.evaluate("v => v.currentSrc")
-    assert "/gateway/_mdc/media/" in source
-    media_url = source.split("?")[0]
+    assert "/gateway/player/v1/media/" in source
+    media_url = source.split("?")[0].rsplit("/", 1)[0] + "/stream"
     located = page.request.get(media_url + "?audio=-1&start=3.25&locate=true").json()
     assert 0 <= located["position"] <= 3.25
     assert located.get("start", 3.25) <= 3.25
     # Force the reload path even when Chrome has buffered the entire short fixture.
     assert page.get_by_label("Position").evaluate("""slider => {
-        const v = document.querySelector('video');
-        const overlay = document.querySelector('.mdc-video-seek-loading');
+        const v = document.querySelector('mdc-player')?.shadowRoot.querySelector('video');
+        const overlay = document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-seek-loading');
         const expected = document.createElement('canvas');
         expected.width = v.videoWidth;
         expected.height = v.videoHeight;
@@ -414,9 +460,9 @@ def check_transport(browser, url):
     }""")
     expect(player.get_by_label("Elapsed")).to_have_text(re.compile(r"0:06 / 0:(?:09|10)"))
     page.wait_for_function("""() => {
-        const v = document.querySelector('video');
+        const v = document.querySelector('mdc-player')?.shadowRoot.querySelector('video');
         return v.paused && !v.muted && v.readyState >= 2 &&
-            document.querySelector('.mdc-video-seek-loading').hidden;
+            document.querySelector('mdc-player')?.shadowRoot.querySelector('.mdc-video-seek-loading').hidden;
     }""")
     expect(player.locator(".mdc-video-seek-loading canvas")).to_have_count(0)
     page.close()
@@ -426,9 +472,35 @@ def check_native_callback(browser, url):
     from playwright.sync_api import expect
 
     page = browser.new_page()
+    page.add_init_script("""(() => {
+        Object.defineProperty(window, 'documentPictureInPicture', {value: {
+            requestWindow: () => { window.documentPipRequested = true; }
+        }});
+        Object.defineProperty(document, 'pictureInPictureEnabled', {value: true});
+        HTMLVideoElement.prototype.requestPictureInPicture = async () => {
+            window.videoPipRequested = true;
+        };
+    })()""")
+    page.goto(url + "?native=true&external=true", wait_until="networkidle")
+    page.get_by_role("button", name="Open player").click()
+    page.get_by_role("button", name="Picture-in-Picture").click()
+    assert page.evaluate("window.videoPipRequested && !window.documentPipRequested")
+
     page.goto(url + "?native=true", wait_until="networkidle")
     page.get_by_role("button", name="Open player").click()
     player = page.locator(".mdc-video-player")
+    video = player.locator("video")
+    page.wait_for_function("document.querySelector('mdc-player')?.currentTime > 0.8")
+    video.click()
+    pip = player.get_by_role("button", name="Picture-in-Picture")
+    pip.click()
+    expect(page.locator("#feedback")).to_have_text("PiP true")
+    expect(page.locator(".mdc-compact .mdc-video-text-subtitles")).to_have_text("Sidecar cue")
+    assert video.evaluate("v => v.disablePictureInPicture")
+    assert page.evaluate("!window.videoPipRequested && !window.documentPipRequested")
+    pip.click()
+    expect(page.locator("#feedback")).to_have_text("PiP false")
+    expect(player.locator(".mdc-video-text-subtitles")).to_have_text("Sidecar cue")
     player.get_by_role("button", name="Fullscreen").click()
     expect(page.get_by_text("Window True")).to_have_text("Window True")
     page.keyboard.down("Escape")
@@ -459,7 +531,8 @@ def main():
         videos = Path(directory) / "videos"
         videos.mkdir()
         shutil.copyfile(Path(directory) / "demo.mkv", videos / "demo.mkv")
-        env = dict(os.environ, MDC_TEST_PORT=str(port))
+        env = dict(os.environ, MDC_TEST_PORT=str(port),
+                   PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
         with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--serve"], cwd=directory, env=env) as server:
             try:
                 import time
@@ -473,7 +546,7 @@ def main():
                             raise
                         time.sleep(0.1)
                 else:
-                    raise RuntimeError("NiceGUI fixture server exited before serving the page")
+                    raise RuntimeError("Starlette fixture server exited before serving the page")
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(channel="chrome")
                     check_stats(browser, url)

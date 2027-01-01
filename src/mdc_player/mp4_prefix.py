@@ -239,6 +239,7 @@ def _index(file, size):
 
 
 BATCH_BLOCKS = 16
+MAX_QUARTER_BATCH = 64  # 1 MiB per direction on fast storage
 
 
 def _read_blocks(file, pos, count, backward=False):
@@ -322,7 +323,10 @@ class QuarterScan:
                         self.batch_blocks = max(2, self.batch_blocks // 2)
                         self.next_read = finished + 2
                         break
-                    self.batch_blocks = min(BATCH_BLOCKS, self.batch_blocks + 1)
+                    if found == count and finished - started < .015:
+                        self.batch_blocks = min(MAX_QUARTER_BATCH, self.batch_blocks * 2)
+                    elif found == 0:
+                        self.batch_blocks = min(self.batch_blocks, BATCH_BLOCKS)
                 if attempted:
                     break
         merged = []
@@ -444,9 +448,19 @@ def inspect_mp4(path, size, prefix, *, playback_priority=False, expected=None):
                 # Start conservatively on shares. Slow mapped drives and mounted
                 # filesystems also back off based on observed read latency.
                 ceiling = 128 if str(path).startswith("\\\\") else 512
+                # A remux is limited to the bytes verified when FFmpeg starts.
+                # On a fast share, extend that first snapshot past the small
+                # network probe instead of starting with a one-second fragment.
+                before = prefix.offset
+                if prefix.scanning and prefix.seconds > 0:
+                    ceiling = 512
                 blocks = min(prefix.scan_blocks, 64 if playback_priority else ceiling)
                 prefix.advance(file, budget=.12 if playback_priority else .35, blocks=blocks)
                 elapsed = time.monotonic() - started
+                if (not playback_priority and prefix.scanning and prefix.offset > before
+                        and prefix.seconds < 15 and elapsed < .10 and prefix.offset < size):
+                    prefix.advance(file, budget=.25 - elapsed, blocks=1536)
+                    elapsed = time.monotonic() - started
                 if elapsed > .10:
                     prefix.scan_blocks = max(16, blocks // 2)
                 elif elapsed < .035 and not playback_priority:
@@ -455,7 +469,8 @@ def inspect_mp4(path, size, prefix, *, playback_priority=False, expected=None):
                     try:
                         if prefix.quarters is None:
                             prefix.quarters = QuarterScan(prefix)
-                        prefix.quarters.advance(file, prefix, deadline, 0 if playback_priority else 2 * BATCH_BLOCKS)
+                        extra = 0 if playback_priority else 2 * prefix.quarters.batch_blocks
+                        prefix.quarters.advance(file, prefix, deadline, extra)
                     except (ValueError, IndexError, KeyError, StopIteration, struct.error, OverflowError):
                         # Unsupported seek tables must not invalidate the sequential scan.
                         prefix.quarters = False

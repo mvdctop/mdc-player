@@ -167,7 +167,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             await disconnect.wait()
             return {"type": "http.disconnect"}
 
-        scope = {"type": "http", "path": "/_mdc/media/test", "headers": [(b"accept-encoding", b"gzip")]}
+        scope = {"type": "http", "path": "/v1/media/test/stream", "headers": [(b"accept-encoding", b"gzip")]}
         running = asyncio.create_task(PlayerAwareGZipMiddleware(response)(scope, receive, send))
         await asyncio.wait_for(headers.wait(), 3)
         return running, disconnect
@@ -291,7 +291,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             await PlayerAwareGZipMiddleware(Response("x" * 1024))(scope, receive, send)
             return dict(messages[0]["headers"]).get(b"content-encoding")
 
-        self.assertIsNone(await encoded("/gateway/_mdc/media/video"))
+        self.assertIsNone(await encoded("/gateway/player/v1/media/video/file"))
         self.assertEqual(await encoded("/gateway/assets/page"), b"gzip")
 
     async def test_invalid_requests(self):
