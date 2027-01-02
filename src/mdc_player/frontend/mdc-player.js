@@ -3182,6 +3182,8 @@ export class MDCPlayer extends HTMLElement {
         const {signal} = this.#request;
         const root = this.#root = document.createElement('section');
         root.className = 'mdc-video-player';
+        // Stop the host's media title from becoming an inherited browser tooltip.
+        root.title = '';
         root.tabIndex = 0;
         root.classList.toggle('no-controls', !this.hasAttribute('controls'));
         root.classList.toggle('no-blur', this.hasAttribute('no-blur'));

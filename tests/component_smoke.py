@@ -70,6 +70,7 @@ def main():
             if (play.previousElementSibling.dataset.icon !== 'skip_previous' ||
                 play.nextElementSibling.dataset.icon !== 'skip_next') return false;
             const root = a.shadowRoot.querySelector('section');
+            if (root.getAttribute('title') !== '' || root.querySelector('#player-title').textContent !== 'Demo') return false;
             const video = root.querySelector('video');
             const bars = [...root.querySelectorAll('.mdc-video-titlebar,.mdc-video-controls')];
             const panels = [...root.querySelectorAll('.mdc-playback-menu,.mdc-live-stats,.mdc-video-player > .mdc-stream-menu')];
